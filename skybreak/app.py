@@ -22,7 +22,7 @@ from skybreak import trip_configs
 # Project modules
 from skybreak.airport import add_airport, delete_airport, validate_iata
 from skybreak.airport_lookup import fetch_airport_name, fetch_city_country
-from skybreak.db import connect_db, get_setting, set_setting
+from skybreak.db import connect_db, connection, get_setting, set_setting
 from skybreak.db_migrate import apply_migrations
 
 # Configurable paths for testing vs production
@@ -36,10 +36,9 @@ _city_lookup_cache: dict[str, str] = {}
 def _preload_airport_cache() -> None:
     """Warm the airport-name cache from the DB. Safe to call even if empty."""
     try:
-        conn = connect_db(timeout=5.0)
-        for row in conn.execute("SELECT code, name FROM airports").fetchall():
-            _airport_lookup_cache[row[0]] = row[1] or row[0]
-        conn.close()
+        with connection(timeout=5.0) as conn:
+            for row in conn.execute("SELECT code, name FROM airports").fetchall():
+                _airport_lookup_cache[row[0]] = row[1] or row[0]
     except Exception:
         pass
 
@@ -165,9 +164,8 @@ apply_migrations()
 
 @app.route("/api/airports", methods=["GET"])
 def list_airports():
-    conn = connect_db()
-    rows = conn.execute("SELECT code, name FROM airports").fetchall()
-    conn.close()
+    with connection() as conn:
+        rows = conn.execute("SELECT code, name FROM airports").fetchall()
     return jsonify([{"code": r[0], "name": r[1] or ""} for r in rows])
 @app.route("/api/airports", methods=["POST"])
 def create_airport():
@@ -210,7 +208,6 @@ def index(path=""):
 @app.route("/api/flights", methods=["GET"])
 def list_flights():
     airport = request.args.get("airport", "").strip().upper()
-    conn = connect_db()
     sql = "SELECT airport_icao, airport_name, destination_icao, destination_name, flight_direction, departure_time, arrival_time, duration_minutes, flight_number FROM flights WHERE departure_time >= datetime('now','utc') AND departure_time <= datetime('now', '+365 days')"
     params = []
     if airport:
@@ -229,8 +226,8 @@ def list_flights():
         sql += " AND departure_time >= ? AND departure_time < ?"
         params.append(f"{day.isoformat()} 00:00:00")
         params.append(f"{(day + timedelta(days=1)).isoformat()} 00:00:00")
-    rows = conn.execute(sql, params).fetchall()
-    conn.close()
+    with connection() as conn:
+        rows = conn.execute(sql, params).fetchall()
     result = []
     for r in rows:
         airport_icao = r[0]
@@ -258,10 +255,9 @@ def list_flights():
 
 @app.route("/api/flights/future", methods=["GET"])
 def future_flights_info():
-    conn = connect_db()
     # For each airport shown in flights page, compute max departure_time from DB
-    rows = conn.execute("SELECT airport_icao, MAX(departure_time) FROM flights WHERE departure_time >= datetime('now','utc') GROUP BY airport_icao").fetchall()
-    conn.close()
+    with connection() as conn:
+        rows = conn.execute("SELECT airport_icao, MAX(departure_time) FROM flights WHERE departure_time >= datetime('now','utc') GROUP BY airport_icao").fetchall()
     result = {}
     max_day = None
     for airport_icao, max_time_str in rows:
@@ -292,12 +288,11 @@ def price_history():
         favorite_id = int(favorite_id)
     except Exception:
         return jsonify({"error": "invalid trip_id"}), 400
-    conn = connect_db()
-    rows = conn.execute(
-    "SELECT date(fetched_at) AS date, price_outbound, price_return, price_total FROM favorite_trip_prices WHERE favorite_id = ? ORDER BY fetched_at ASC",
-    (favorite_id,)
-    ).fetchall()
-    conn.close()
+    with connection() as conn:
+        rows = conn.execute(
+        "SELECT date(fetched_at) AS date, price_outbound, price_return, price_total FROM favorite_trip_prices WHERE favorite_id = ? ORDER BY fetched_at ASC",
+        (favorite_id,)
+        ).fetchall()
     return jsonify([
     {"date": r[0], "outbound_price": r[1], "return_price": r[2], "total_price": r[3]}
     for r in rows
@@ -419,9 +414,8 @@ def settings():
                 set_setting(str(k), str(v))
         return jsonify({"updated": True})
     else:
-        conn = connect_db()
-        rows = conn.execute("SELECT key, value FROM settings").fetchall()
-        conn.close()
+        with connection() as conn:
+            rows = conn.execute("SELECT key, value FROM settings").fetchall()
         # Never return secrets. The UI only needs to know whether a token is
         # set, so report that as a boolean instead of the value itself.
         result = {r[0]: r[1] for r in rows if r[0] not in _SECRET_KEYS}
@@ -453,39 +447,36 @@ def delete_trip_config(name):
 @app.route("/api/favorites", methods=["POST"])
 def create_favorite():
     data = request.get_json() or {}
-    conn = connect_db()
+    with connection() as conn:
+        # Look up existing favorite first (unique index ensures at most one match)
+        existing = conn.execute(
+            "SELECT id FROM favorite_trips WHERE destination_airport=? AND outbound_flight_number=? AND return_flight_number=? AND start_airport=? AND outbound_trip_date=? AND return_trip_date=?",
+            (
+                data.get("destination_airport") or "",
+                data.get("outbound_flight_number") or "",
+                data.get("return_flight_number") or "",
+                data.get("start_airport") or "",
+                data.get("trip_date") or data.get("outbound_trip_date") or "",
+                data.get("return_trip_date") or ""
+            )
+        ).fetchone()
 
-    # Look up existing favorite first (unique index ensures at most one match)
-    existing = conn.execute(
-        "SELECT id FROM favorite_trips WHERE destination_airport=? AND outbound_flight_number=? AND return_flight_number=? AND start_airport=? AND outbound_trip_date=? AND return_trip_date=?",
-        (
-            data.get("destination_airport") or "",
-            data.get("outbound_flight_number") or "",
-            data.get("return_flight_number") or "",
-            data.get("start_airport") or "",
-            data.get("trip_date") or data.get("outbound_trip_date") or "",
-            data.get("return_trip_date") or ""
+        if existing:
+            return jsonify({"id": existing[0], "created": False}), 200
+
+        cursor = conn.execute(
+            "INSERT INTO favorite_trips (destination_airport, outbound_flight_number, return_flight_number, start_airport, outbound_trip_date, return_trip_date) VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                data.get("destination_airport") or "",
+                data.get("outbound_flight_number") or "",
+                data.get("return_flight_number") or "",
+                data.get("start_airport") or "",
+                data.get("trip_date") or data.get("outbound_trip_date") or "",
+                data.get("return_trip_date") or ""
+            )
         )
-    ).fetchone()
-
-    if existing:
-        conn.close()
-        return jsonify({"id": existing[0], "created": False}), 200
-
-    cursor = conn.execute(
-        "INSERT INTO favorite_trips (destination_airport, outbound_flight_number, return_flight_number, start_airport, outbound_trip_date, return_trip_date) VALUES (?, ?, ?, ?, ?, ?)",
-        (
-            data.get("destination_airport") or "",
-            data.get("outbound_flight_number") or "",
-            data.get("return_flight_number") or "",
-            data.get("start_airport") or "",
-            data.get("trip_date") or data.get("outbound_trip_date") or "",
-            data.get("return_trip_date") or ""
-        )
-    )
-    fav_id = cursor.lastrowid
-    conn.commit()
-    conn.close()
+        fav_id = cursor.lastrowid
+        conn.commit()
     return jsonify({"id": fav_id, "created": True}), 201
 
 
@@ -493,6 +484,14 @@ def create_favorite():
 @app.route("/api/favorites", methods=["GET"])
 def list_favorites():
     conn = connect_db()
+    try:
+        return _list_favorites(conn)
+    finally:
+        conn.close()
+
+
+def _list_favorites(conn):
+    """Build the favourite-trip payload from an open connection."""
     # Pre-load all destination targets in one query (before iterating favorites)
     dest_targets = {}
     for r in conn.execute("SELECT destination_airport, target_price FROM destination_targets").fetchall():
@@ -624,13 +623,11 @@ def update_favorite_target(fav_id):
             return jsonify({"error": "Invalid target_price"}), 400
         if tp < 0:
             return jsonify({"error": "target_price must be non-negative"}), 400
-    conn = connect_db()
-    try:
+    with connection() as conn:
         exists = conn.execute(
             "SELECT id FROM favorite_trips WHERE id = ?", (fav_id,)
         ).fetchone()
         if not exists:
-            conn.close()
             return jsonify({"error": "Favorite not found"}), 404
         conn.execute(
             "UPDATE favorite_trips SET target_price = ? WHERE id = ?",
@@ -644,8 +641,6 @@ def update_favorite_target(fav_id):
             "FROM favorite_trips WHERE id = ?",
             (fav_id,),
         ).fetchone()
-    finally:
-        conn.close()
     return jsonify({
         "id": row[0],
         "target_price": row[8],
@@ -655,10 +650,9 @@ def update_favorite_target(fav_id):
 
 @app.route("/api/favorites/<int:fav_id>", methods=["DELETE"])
 def delete_favorite(fav_id):
-    conn = connect_db()
-    conn.execute("DELETE FROM favorite_trips WHERE id = ?", (fav_id,))
-    conn.commit()
-    conn.close()
+    with connection() as conn:
+        conn.execute("DELETE FROM favorite_trips WHERE id = ?", (fav_id,))
+        conn.commit()
     return jsonify({"deleted": fav_id})
 
 
@@ -682,12 +676,9 @@ def upsert_destination_target(airport):
     tp = data.get("target_price")
     if tp is None:
         # null → delete the row (clear target)
-        conn = connect_db()
-        try:
+        with connection() as conn:
             conn.execute("DELETE FROM destination_targets WHERE destination_airport = ?", (airport,))
             conn.commit()
-        finally:
-            conn.close()
         return jsonify({"deleted": airport})
     try:
         tp = float(tp)
@@ -695,13 +686,12 @@ def upsert_destination_target(airport):
         return jsonify({"error": "Invalid target_price"}), 400
     if tp < 0:
         return jsonify({"error": "target_price must be non-negative"}), 400
-    conn = connect_db()
-    conn.execute(
-        "INSERT OR REPLACE INTO destination_targets (destination_airport, target_price) VALUES (?, ?)",
-        (airport, tp),
-    )
-    conn.commit()
-    conn.close()
+    with connection() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO destination_targets (destination_airport, target_price) VALUES (?, ?)",
+            (airport, tp),
+        )
+        conn.commit()
     return jsonify({"destination_airport": airport, "target_price": tp})
 
 
@@ -748,9 +738,8 @@ def update_prices():
     def _run_prices():
         global _price_in_progress
         try:
-            conn = connect_db()
-            rows = conn.execute("SELECT id FROM favorite_trips").fetchall()
-            conn.close()
+            with connection() as conn:
+                rows = conn.execute("SELECT id FROM favorite_trips").fetchall()
             for (fav_id,) in rows:
                 try:
                     fetch_prices_favorite(fav_id, force=True)
@@ -827,30 +816,29 @@ def find_short_trips():
     end_days_str = ','.join(str(d) for d in end_days)
 
     # 1. SQL-Abfrage Hinflüge (Abflüge vom Startflughafen)
-    conn = connect_db()
-    sql_hin = f"""SELECT id, to_icao AS ziel, flight_number, departure_time AS abflug_zeit
-                   FROM flights
-                   WHERE airport_icao = ?
-                     AND departure_time >= ?
-                     AND departure_time <= ?
-                     AND ((CAST(strftime('%w', departure_time) AS INTEGER) + 6) % 7) IN ({start_days_str})
-                     AND time(departure_time) <= ?
-                   ORDER BY to_icao, departure_time"""
-    hinfluege_rows = conn.execute(sql_hin, (flughafen or '', zeitraum_von + ' 00:00:00', zeitraum_bis + ' 23:59:59', spaeteste_hinzeit)).fetchall()
-
-    # 2. SQL-Abfrage Rückflüge (von Ziel zurück zum Startflughafen)
     zeitraum_bis_dt = datetime.strptime(zeitraum_bis, '%Y-%m-%d')  # end gilt auch für Rückflug
     zeitraum_bis_rueck_str = zeitraum_bis_dt.strftime('%Y-%m-%d')
-    sql_rueck = f"""SELECT id, from_icao AS start_flughafen, flight_number, departure_time AS abflug_zeit
-                     FROM flights
-                     WHERE to_icao = ?
-                       AND departure_time >= ?
-                       AND departure_time <= ?
-                       AND ((CAST(strftime('%w', departure_time) AS INTEGER) + 6) % 7) IN ({end_days_str})
-                       AND time(departure_time) >= ?
-                     ORDER BY from_icao, departure_time"""
-    rueckfluege_rows = conn.execute(sql_rueck, (flughafen or '', zeitraum_von + ' 00:00:00', zeitraum_bis_rueck_str + ' 23:59:59', frueheste_rueckzeit)).fetchall()
-    conn.close()
+    with connection() as conn:
+        sql_hin = f"""SELECT id, to_icao AS ziel, flight_number, departure_time AS abflug_zeit
+                       FROM flights
+                       WHERE airport_icao = ?
+                         AND departure_time >= ?
+                         AND departure_time <= ?
+                         AND ((CAST(strftime('%w', departure_time) AS INTEGER) + 6) % 7) IN ({start_days_str})
+                         AND time(departure_time) <= ?
+                       ORDER BY to_icao, departure_time"""
+        hinfluege_rows = conn.execute(sql_hin, (flughafen or '', zeitraum_von + ' 00:00:00', zeitraum_bis + ' 23:59:59', spaeteste_hinzeit)).fetchall()
+
+        # 2. SQL-Abfrage Rückflüge (von Ziel zurück zum Startflughafen)
+        sql_rueck = f"""SELECT id, from_icao AS start_flughafen, flight_number, departure_time AS abflug_zeit
+                         FROM flights
+                         WHERE to_icao = ?
+                           AND departure_time >= ?
+                           AND departure_time <= ?
+                           AND ((CAST(strftime('%w', departure_time) AS INTEGER) + 6) % 7) IN ({end_days_str})
+                           AND time(departure_time) >= ?
+                         ORDER BY from_icao, departure_time"""
+        rueckfluege_rows = conn.execute(sql_rueck, (flughafen or '', zeitraum_von + ' 00:00:00', zeitraum_bis_rueck_str + ' 23:59:59', frueheste_rueckzeit)).fetchall()
 
     # 3. In-Memory Hash-Join (Gruppierung Rückflüge nach Destination)
     rueckfluege_by_destination = {}
@@ -901,9 +889,8 @@ def find_short_trips():
             })
     ergebnisse.sort(key=lambda x: x.get("hinflug_abflug_zeit", ""))
     # Favoriten-Status ergänzen
-    conn = connect_db()
-    fav_rows = conn.execute("SELECT outbound_trip_date, destination_airport, outbound_flight_number, return_flight_number, return_trip_date FROM favorite_trips").fetchall()
-    conn.close()
+    with connection() as conn:
+        fav_rows = conn.execute("SELECT outbound_trip_date, destination_airport, outbound_flight_number, return_flight_number, return_trip_date FROM favorite_trips").fetchall()
     # Each favorite is keyed by (dest, out_f, ret_f) — the three fields that
     # always match exactly — with the two permissive date fields kept as values.
     # An earlier revision stored (out_date, dest, out_f, ret_f, ret_date) but
@@ -949,9 +936,8 @@ def update_missing_prices():
     def _run_missing():
         global _price_in_progress
         try:
-            conn = connect_db()
-            rows = conn.execute("SELECT DISTINCT ft.id FROM favorite_trips ft LEFT JOIN favorite_trip_prices ftp ON ft.id = ftp.favorite_id WHERE ftp.favorite_id IS NULL OR ftp.price_outbound IS NULL OR ftp.price_return IS NULL").fetchall()
-            conn.close()
+            with connection() as conn:
+                rows = conn.execute("SELECT DISTINCT ft.id FROM favorite_trips ft LEFT JOIN favorite_trip_prices ftp ON ft.id = ftp.favorite_id WHERE ftp.favorite_id IS NULL OR ftp.price_outbound IS NULL OR ftp.price_return IS NULL").fetchall()
             for (fav_id,) in rows:
                 try:
                     fetch_prices_favorite(fav_id, force=True)
@@ -969,98 +955,95 @@ def update_missing_prices():
 @app.route("/api/health")
 def health():
     """Health dashboard data: run logs, airport freshness, context counts."""
-    conn = connect_db()
+    with connection() as conn:
+        # DB version
+        try:
+            db_version = conn.execute("SELECT version FROM db_version LIMIT 1").fetchone()[0]
+        except Exception:
+            db_version = 0
 
-    # DB version
-    try:
-        db_version = conn.execute("SELECT version FROM db_version LIMIT 1").fetchone()[0]
-    except Exception:
-        db_version = 0
+        # Airports with max departure and stale flag
+        fetch_max_months_raw = get_setting("fetch_max_months") or "3"
+        try:
+            fetch_max_months = int(fetch_max_months_raw)
+        except Exception:
+            fetch_max_months = 3
+        fetch_max_months = max(1, min(fetch_max_months, 12))
 
-    # Airports with max departure and stale flag
-    fetch_max_months_raw = get_setting("fetch_max_months") or "3"
-    try:
-        fetch_max_months = int(fetch_max_months_raw)
-    except Exception:
-        fetch_max_months = 3
-    fetch_max_months = max(1, min(fetch_max_months, 12))
+        # Window = today + fetch_max_months * 30 days, minus 7 day grace
+        now_dt = datetime.now(timezone.utc)
+        window_end = (now_dt + timedelta(days=fetch_max_months * 30 - 7)).isoformat()
 
-    # Window = today + fetch_max_months * 30 days, minus 7 day grace
-    now_dt = datetime.now(timezone.utc)
-    window_end = (now_dt + timedelta(days=fetch_max_months * 30 - 7)).isoformat()
+        airports_rows = conn.execute(
+            "SELECT a.code, COALESCE(a.name, ''), MAX(f.departure_time) AS max_dep "
+            "FROM airports a LEFT JOIN flights f ON f.airport_icao = a.code "
+            "GROUP BY a.code"
+        ).fetchall()
+        airports = []
+        for code, name, max_dep in airports_rows:
+            stale = False
+            if max_dep:
+                try:
+                    dep_str = str(max_dep).replace("Z", "+00:00")
+                    dep_dt = datetime.fromisoformat(dep_str)
+                    if dep_dt.tzinfo is None:
+                        dep_dt = dep_dt.replace(tzinfo=timezone.utc)
+                    stale = dep_dt < datetime.fromisoformat(window_end)
+                except Exception:
+                    stale = True
+            airports.append({
+                "code": code,
+                "name": name or code,
+                "max_departure": max_dep,
+                "stale": stale,
+            })
 
-    airports_rows = conn.execute(
-        "SELECT a.code, COALESCE(a.name, ''), MAX(f.departure_time) AS max_dep "
-        "FROM airports a LEFT JOIN flights f ON f.airport_icao = a.code "
-        "GROUP BY a.code"
-    ).fetchall()
-    airports = []
-    for code, name, max_dep in airports_rows:
-        stale = False
-        if max_dep:
-            try:
-                dep_str = str(max_dep).replace("Z", "+00:00")
-                dep_dt = datetime.fromisoformat(dep_str)
-                if dep_dt.tzinfo is None:
-                    dep_dt = dep_dt.replace(tzinfo=timezone.utc)
-                stale = dep_dt < datetime.fromisoformat(window_end)
-            except Exception:
-                stale = True
-        airports.append({
-            "code": code,
-            "name": name or code,
-            "max_departure": max_dep,
-            "stale": stale,
-        })
+        # Last scrape run
+        try:
+            sr = conn.execute(
+                "SELECT started_at, finished_at, status, airports, flights_saved "
+                "FROM scrape_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            last_scrape = {
+                "started_at": sr[0],
+                "finished_at": sr[1],
+                "status": sr[2],
+                "airports": sr[3],
+                "flights_saved": sr[4],
+            } if sr else None
+        except Exception:
+            last_scrape = None
 
-    # Last scrape run
-    try:
-        sr = conn.execute(
-            "SELECT started_at, finished_at, status, airports, flights_saved "
-            "FROM scrape_runs ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        last_scrape = {
-            "started_at": sr[0],
-            "finished_at": sr[1],
-            "status": sr[2],
-            "airports": sr[3],
-            "flights_saved": sr[4],
-        } if sr else None
-    except Exception:
-        last_scrape = None
+        # Last price run
+        try:
+            pr = conn.execute(
+                "SELECT started_at, finished_at, status, total, success, failed "
+                "FROM price_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            last_price_run = {
+                "started_at": pr[0],
+                "finished_at": pr[1],
+                "status": pr[2],
+                "total": pr[3],
+                "success": pr[4],
+                "failed": pr[5],
+            } if pr else None
+        except Exception:
+            last_price_run = None
 
-    # Last price run
-    try:
-        pr = conn.execute(
-            "SELECT started_at, finished_at, status, total, success, failed "
-            "FROM price_runs ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        last_price_run = {
-            "started_at": pr[0],
-            "finished_at": pr[1],
-            "status": pr[2],
-            "total": pr[3],
-            "success": pr[4],
-            "failed": pr[5],
-        } if pr else None
-    except Exception:
-        last_price_run = None
-
-    # Context counts
-    try:
-        flights_total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
-    except Exception:
-        flights_total = 0
-    try:
-        favorites_total = conn.execute("SELECT COUNT(*) FROM favorite_trips").fetchone()[0]
-    except Exception:
-        favorites_total = 0
-    try:
-        quotes_cached = conn.execute("SELECT COUNT(*) FROM trip_price_quotes").fetchone()[0]
-    except Exception:
-        quotes_cached = 0
-
-    conn.close()
+        # Context counts
+        try:
+            flights_total = conn.execute("SELECT COUNT(*) FROM flights").fetchone()[0]
+        except Exception:
+            flights_total = 0
+        try:
+            favorites_total = conn.execute("SELECT COUNT(*) FROM favorite_trips").fetchone()[0]
+        except Exception:
+            favorites_total = 0
+        try:
+            quotes_cached = conn.execute("SELECT COUNT(*) FROM trip_price_quotes").fetchone()[0]
+        except Exception:
+            quotes_cached = 0
 
     return jsonify({
         "db_version": db_version,
@@ -1100,28 +1083,27 @@ def _table_columns(conn, table):
 @app.route("/api/backup/export")
 def backup_export():
     """Export user data as JSON (no flights, no secrets)."""
-    conn = connect_db()
-
-    try:
-        db_version_row = conn.execute("SELECT version FROM db_version LIMIT 1").fetchone()
-        db_version = db_version_row[0] if db_version_row else 0
-    except Exception:
-        db_version = 0
-
-    result = {
-        "version": 1,
-        "exported_at": datetime.now(timezone.utc).isoformat(),
-        "db_version": db_version,
-    }
-
-    for table in _USER_TABLES:
+    with connection() as conn:
         try:
-            rows = conn.execute(f"SELECT * FROM {table}").fetchall()
-            # PRAGMA table_info returns (cid, name, type, notnull, dflt_value, pk)
-            desc = [d[1] for d in conn.execute(f"PRAGMA table_info({table})").fetchall()]
-            result[table] = [dict(zip(desc, r)) for r in rows]
+            db_version_row = conn.execute("SELECT version FROM db_version LIMIT 1").fetchone()
+            db_version = db_version_row[0] if db_version_row else 0
         except Exception:
-            result[table] = []
+            db_version = 0
+
+        result = {
+            "version": 1,
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "db_version": db_version,
+        }
+
+        for table in _USER_TABLES:
+            try:
+                rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+                # PRAGMA table_info returns (cid, name, type, notnull, dflt_value, pk)
+                desc = [d[1] for d in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+                result[table] = [dict(zip(desc, r)) for r in rows]
+            except Exception:
+                result[table] = []
 
     # Filter secrets from settings
     if "settings" in result:
@@ -1129,7 +1111,6 @@ def backup_export():
             s for s in result["settings"] if s.get("key") not in _SECRET_KEYS
         ]
 
-    conn.close()
     return jsonify(result)
 
 
@@ -1150,56 +1131,54 @@ def backup_import():
     if missing:
         return jsonify({"error": f"Missing tables: {', '.join(sorted(missing))}"}), 400
 
-    conn = connect_db()
-    try:
-        imported = {}
-        for table in _USER_TABLES:
-            items = data.get(table, [])
-            if not isinstance(items, list):
-                continue
-            # Column names are interpolated into SQL, so they must be validated
-            # against the real schema rather than trusted from the payload.
-            allowed_cols = _table_columns(conn, table)
-            if not allowed_cols:
-                continue
-            count = 0
-            for item in items:
-                if not isinstance(item, dict):
+    with connection() as conn:
+        try:
+            imported = {}
+            for table in _USER_TABLES:
+                items = data.get(table, [])
+                if not isinstance(items, list):
                     continue
-                keys = list(item.keys())
-                unknown = [k for k in keys if not isinstance(k, str) or k not in allowed_cols]
-                if unknown:
-                    return jsonify({
-                        "error": f"Invalid columns for table {table}: {unknown!r}. "
-                                 f"Allowed: {sorted(allowed_cols)}"
-                    }), 400
-                if not keys:
+                # Column names are interpolated into SQL, so they must be validated
+                # against the real schema rather than trusted from the payload.
+                allowed_cols = _table_columns(conn, table)
+                if not allowed_cols:
                     continue
-                values = [item[k] for k in keys]
-                placeholders = ", ".join("?" * len(keys))
-                col_list = ", ".join(f'"{k}"' for k in keys)
-                try:
-                    conn.execute(
-                        f"INSERT OR REPLACE INTO {table} ({col_list}) "
-                        f"VALUES ({placeholders})",
-                        values,
-                    )
-                    count += 1
-                except Exception:
-                    pass  # skip malformed rows
-            imported[table] = count
+                count = 0
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    keys = list(item.keys())
+                    unknown = [k for k in keys if not isinstance(k, str) or k not in allowed_cols]
+                    if unknown:
+                        return jsonify({
+                            "error": f"Invalid columns for table {table}: {unknown!r}. "
+                                     f"Allowed: {sorted(allowed_cols)}"
+                        }), 400
+                    if not keys:
+                        continue
+                    values = [item[k] for k in keys]
+                    placeholders = ", ".join("?" * len(keys))
+                    col_list = ", ".join(f'"{k}"' for k in keys)
+                    try:
+                        conn.execute(
+                            f"INSERT OR REPLACE INTO {table} ({col_list}) "
+                            f"VALUES ({placeholders})",
+                            values,
+                        )
+                        count += 1
+                    except Exception:
+                        pass  # skip malformed rows
+                imported[table] = count
 
-        conn.commit()
-        return jsonify({
-            "imported_tables": imported,
-            "message": f"Imported {sum(imported.values())} total rows",
-        })
-    except Exception as e:
-        conn.rollback()
-        logger.error("Backup import failed: %s", e)
-        return jsonify({"error": f"Import failed: {e}"}), 500
-    finally:
-        conn.close()
+            conn.commit()
+            return jsonify({
+                "imported_tables": imported,
+                "message": f"Imported {sum(imported.values())} total rows",
+            })
+        except Exception as e:
+            conn.rollback()
+            logger.error("Backup import failed: %s", e)
+            return jsonify({"error": f"Import failed: {e}"}), 500
 
 
 # ── Refresh-status endpoint ──────────────────────────────────────────────────
