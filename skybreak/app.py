@@ -4,6 +4,7 @@ logger = logging.getLogger(__name__)
 
 from datetime import datetime, timedelta, timezone
 import os
+import sqlite3
 import threading
 from zoneinfo import ZoneInfo
 
@@ -1019,6 +1020,17 @@ _USER_TABLES = [
 ]
 
 
+def _table_columns(conn, table):
+    """Column names of `table`, or an empty set when the table is missing.
+
+    Used to validate identifiers that would otherwise be interpolated into SQL.
+    """
+    try:
+        return {r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    except sqlite3.Error:
+        return set()
+
+
 @app.route("/api/backup/export")
 def backup_export():
     """Export user data as JSON (no flights, no secrets)."""
@@ -1079,14 +1091,27 @@ def backup_import():
             items = data.get(table, [])
             if not isinstance(items, list):
                 continue
+            # Column names are interpolated into SQL, so they must be validated
+            # against the real schema rather than trusted from the payload.
+            allowed_cols = _table_columns(conn, table)
+            if not allowed_cols:
+                continue
             count = 0
             for item in items:
                 if not isinstance(item, dict):
                     continue
                 keys = list(item.keys())
+                unknown = [k for k in keys if not isinstance(k, str) or k not in allowed_cols]
+                if unknown:
+                    return jsonify({
+                        "error": f"Invalid columns for table {table}: {unknown!r}. "
+                                 f"Allowed: {sorted(allowed_cols)}"
+                    }), 400
+                if not keys:
+                    continue
                 values = [item[k] for k in keys]
                 placeholders = ", ".join("?" * len(keys))
-                col_list = ", ".join(keys)
+                col_list = ", ".join(f'"{k}"' for k in keys)
                 try:
                     conn.execute(
                         f"INSERT OR REPLACE INTO {table} ({col_list}) "
@@ -1107,6 +1132,8 @@ def backup_import():
         conn.rollback()
         logger.error("Backup import failed: %s", e)
         return jsonify({"error": f"Import failed: {e}"}), 500
+    finally:
+        conn.close()
 
 
 # ── Refresh-status endpoint ──────────────────────────────────────────────────
