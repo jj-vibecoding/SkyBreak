@@ -176,9 +176,18 @@ def list_flights():
         sql += " AND airport_icao = ?"
         params.append(airport)
     if request.args.get('date'):
+        # Range predicate instead of date(departure_time) = ?: wrapping the
+        # indexed column in a function forces a full scan. departure_time is
+        # stored as a naive 'YYYY-MM-DD HH:MM:SS' UTC string, so the day is
+        # [date, date+1).
         date_filter = request.args.get('date').strip()
-        sql += " AND date(departure_time) = ?"
-        params.append(date_filter)
+        try:
+            day = datetime.strptime(date_filter, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify([])
+        sql += " AND departure_time >= ? AND departure_time < ?"
+        params.append(f"{day.isoformat()} 00:00:00")
+        params.append(f"{(day + timedelta(days=1)).isoformat()} 00:00:00")
     rows = conn.execute(sql, params).fetchall()
     conn.close()
     result = []
