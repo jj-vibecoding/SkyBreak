@@ -64,33 +64,33 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
 
 ## 🟡 Code style & tests
 
-- [ ] **C1 — No linter or formatter configured**
+- [x] **C1 — No linter or formatter configured**
   - Branch: `chore/add-lint-config`
   - Add ruff config + a CI step; add ESLint-free minimal JS lint or at least
     `lint`/`start`/`test` scripts to package.json.
   - Root cause of the naming/dead-file drift.
 
-- [ ] **C2 — Vacuous tests**
+- [x] **C2 — Vacuous tests**
   - Branch: `chore/remove-vacuous-tests`
   - `test_trip_mindays.py` is a literal `pass` placeholder (can never fail).
   - `test_story2_job.py` asserts nothing and hits the network.
 
-- [ ] **C3 — Duplicated timezone-duration logic**
+- [x] **C3 — Duplicated timezone-duration logic**
   - Branch: `refactor/duration-helper`
   - app.py:471-528 repeats ~25 lines for the return leg; lines 492-495 have two
     identical branches under `if dep.tzinfo and arr.tzinfo:`.
   - Fix: extract `_duration_minutes(dep, arr, tz_from, tz_to)`.
 
-- [ ] **C4 — Dead frontend components**
+- [x] **C4 — Dead frontend components**
   - Branch: `chore/remove-dead-components`
   - `Layout.jsx` and `AirportsTab.js` have zero importers.
 
-- [ ] **C5 — Connection handling inconsistent (leaks on exception)**
+- [x] **C5 — Connection handling inconsistent (leaks on exception)**
   - Branch: `refactor/db-context-manager`
   - 42 raw `connect_db()` vs 3 `connection()` ctx-mgr uses; `conn.close()` is
     not in `finally`, so exceptions leak connections.
 
-- [ ] **C6 — Stale comments / PEP8 nits**
+- [x] **C6 — Stale comments / PEP8 nits**
   - Branch: `chore/comment-cleanup`
   - app.py:1125 references "line 65" (now 77); stray `# Batch restructuring
     implemented` at EOF; missing blank line before the decorator at app.py:85.
@@ -99,7 +99,7 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
 
 ## 🟡 Ops & deployment
 
-- [ ] **O1 — Unpinned dependencies**
+- [x] **O1 — Unpinned dependencies**
   - Branch: `chore/pin-requirements`
   - 9 of 10 deps in `requirements.txt` are unpinned → non-reproducible builds.
 
@@ -112,11 +112,11 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
   - Uses `flask --app skybreak/app run`, bypassing `__main__`, so the price and
     refresh schedulers never start.
 
-- [ ] **O4 — Container runs as root, no healthcheck**
+- [x] **O4 — Container runs as root, no healthcheck**
   - Branch: `chore/docker-hardening`
   - Add `HEALTHCHECK` against `/api/health`; add a non-root `USER`.
 
-- [ ] **O5 — CI branch filter misses actual branch names**
+- [x] **O5 — CI branch filter misses actual branch names**
   - Branch: `ci/fix-branch-filter`
   - `[main, 'story-*', 'fix-*', 'bugfix*']` does not match `feature/*`,
     `chore/*`, `perf/*`, `refactor/*`.
@@ -125,14 +125,14 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
 
 ## 🟡 Documentation
 
-- [ ] **D1 — `architecture.md` misses 4 shipped features**
+- [x] **D1 — `architecture.md` misses 4 shipped features**
   - Branch: `docs/architecture-refresh`
   - No mention of health dashboard, Telegram notifications, backup/export, or
     the auto-refresh scheduler. Still lists AirportsTab as a tab. Omits
     `destination_targets`, `notifications`, `price_runs`, `scrape_runs`,
     `trip_price_quotes`.
 
-- [ ] **D2 — Python version mismatch in docs**
+- [x] **D2 — Python version mismatch in docs**
   - Branch: `docs/architecture-refresh` (same PR as D1)
   - Dockerfile + CI use 3.11; architecture.md claims 3.13.
 
@@ -164,15 +164,31 @@ Deliberately deferred — too large for one autonomous PR each:
 | P2 | `perf/flights-date-range` | #96 | pass | `8442404` |
 | P3 | `perf/turnaround-favorite-lookup` | #97 | pass | `ccf6e26` |
 | — | `fix/airport-lookup-null-code` | #98 | pass | `14e7007` |
+| C1 | `chore/add-lint-config` | — | pending | `b420aad` |
+| C2 | `chore/remove-vacuous-tests` | — | pending | `e69d6f3` |
+| C3 | `refactor/duration-helper` | — | pending | `bdcdbdc` |
+| C4 | `chore/remove-dead-components` | — | pending | `6fa893d` |
+| C5 | `refactor/connection-context-manager` | — | pending | `798d743` |
+| C6 | `chore/comment-cleanup` | — | pending | `4aef828` |
+| O1 | `chore/pin-requirements` | — | pending | `1c8d632` |
+| O4 | `chore/docker-hardening` | — | pending | `df652a4` |
+| O5 | `ci/fix-branch-filter` | — | pending | `85335a9` |
+| D1+D2 | `docs/architecture-refresh` | — | pending | `9725c82` |
+| S4 | `fix/api-auth-frontend-headers` | #99 | pass | `767bb99` |
 
 Baseline at review time was 196 passed / 2 skipped; the suite is now
-**259 passed / 2 skipped** on `main`.
+**306 passed / 2 skipped**.
 
 ### Notes from the fixes
 
 - **S3** added an optional shared secret (`SKYBREAK_API_KEY`). Unset means no
   auth, so existing single-user deployments keep working; set it to require a
   matching `X-API-Key` header on `/api/*`.
+- **S4** was the frontend half of S3 and shipped broken: the `window.fetch`
+  interceptor rebuilt `init.headers` as a plain object, so a caller passing a
+  `Headers` instance lost its headers and every request 401'd once the key was
+  set. The backend guard alone could not catch it — the new tests run the real
+  module in node against a fake `window`.
 - **P1** needed migration v18 (`idx_flights_to_departure`); verified the plan
   changed from `SCAN flights` to `SEARCH ... USING COVERING INDEX`.
 - **O3** was a real bug, not a doc typo: `flask --app skybreak/app run` never
@@ -189,6 +205,15 @@ Baseline at review time was 196 passed / 2 skipped; the suite is now
 - **#98** (found during the review, not in the original list) guarded
   `fetch_airport_name()` against a NULL code — one flight row with a NULL
   `destination_icao` used to 500 the whole `/api/flights` endpoint.
+- **C5** — `list_favorites` never closed its connection at all, so every
+  request leaked one. The new lifecycle tests count opened vs. released
+  connections per route, including the error path.
+- **O1** — `airportsdata` is pinned to `20260905` on purpose: every later
+  release declares `requires-python >=3.12` and cannot install on the 3.11
+  image used by the Dockerfile and CI.
+- **O4** — a non-root process cannot bind port 80, so the port became
+  configurable via `PORT` (default 80, unchanged locally) and the container
+  listens on 8080. The compose example maps `8088:8080`.
 
 ### Found while fixing (not in the original review)
 
