@@ -162,11 +162,14 @@ def _require_api_key():
 # lookup caches fill lazily afterward).
 apply_migrations()
 
+
 @app.route("/api/airports", methods=["GET"])
 def list_airports():
     with connection() as conn:
         rows = conn.execute("SELECT code, name FROM airports").fetchall()
     return jsonify([{"code": r[0], "name": r[1] or ""} for r in rows])
+
+
 @app.route("/api/airports", methods=["POST"])
 def create_airport():
     data = request.get_json(force=True)
@@ -480,7 +483,6 @@ def create_favorite():
     return jsonify({"id": fav_id, "created": True}), 201
 
 
-# Batch helper (weiter optimieren)
 @app.route("/api/favorites", methods=["GET"])
 def list_favorites():
     conn = connect_db()
@@ -1198,11 +1200,10 @@ def refresh_status():
 
 
 if __name__ == "__main__":
-    # Migrations already applied at module load (line 65); start schedulers and serve.
+    # Migrations already applied at module load (apply_migrations()); start
+    # schedulers and serve.
     from skybreak.scraper_job import start_price_scheduler, start_refresh_scheduler
 
     start_price_scheduler()
     start_refresh_scheduler()
     app.run(host="0.0.0.0", port=80)
-
-# Batch restructuring implemented
