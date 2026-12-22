@@ -43,12 +43,21 @@ port 8088 is reachable from anything other than localhost.
 
 ## Development Setup
 ```bash
-# Backend
+# Backend (listens on port 80; use a venv or sudo if port 80 is privileged)
 pip install -r requirements-dev.txt
-python -m skybreak.app          # API on port 5000, DB via DB_FILE env var
+python -m skybreak.app          # API on port 80, DB via DB_FILE env var
 
-# Frontend (dev server)
+# Frontend (dev server on port 3000, proxies /api/* to the backend)
 cd frontend && npm install && npm start
+```
+
+The dev proxy target is the `proxy` field in `frontend/package.json`. Change it
+if the backend runs on a different port.
+
+To build the frontend and serve it from Flask (the production layout):
+```bash
+cd frontend && npm ci && npm run build
+FRONTEND_BUILD_DIR=frontend/build python -m skybreak.app
 ```
 
 ## Tests
