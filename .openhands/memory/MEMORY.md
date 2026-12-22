@@ -138,3 +138,16 @@ Token masked in output; never commit raw value.
   >=3.12 and the image is 3.11.
 - Do NOT trust a full-suite count taken while the workspace is shared with another session — the
   "315" figure included that session's uncommitted files; the real number is 306.
+
+# Healthcheck/Auth Fix (2026-12-22, session 3) — details in .openhands/memory/2026-12-22.md
+- "503 everywhere" was NOT the app: `before_request` guarded /api/health too, the Dockerfile
+  HEALTHCHECK sends no X-API-Key -> 401 -> container permanently `unhealthy` -> proxy drops it.
+  Fix: `_PUBLIC_API_PATHS` frozenset + EXACT-path check (not a prefix — /api/health/extra stays 401).
+- Docker socket needs `sudo -n docker ...` here (uid 10001, socket root:docker 0660, docker group empty).
+- The live container is compose-managed from /app/data/stacks/Docker/skybreak/compose.yaml, a path that
+  does NOT exist in this sandbox -> it cannot be redeployed from here. Verify image changes with a
+  throwaway container on --network skybreak_default, then wait ~35s for the healthcheck to flip.
+- OPEN RISK: /api/flights with no filter returns 199 MB JSON / ~5s (DB 212 MB, 425k flights, FRA 290k).
+  Frontend always sends ?date= so it is latent. User has not chosen limit vs mandatory filter yet.
+- Werkzeug dev server is threaded here: a slow request does NOT block /api/health. The dev-server
+  warning is cosmetic; gunicorn/waitress migration stays optional.

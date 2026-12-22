@@ -86,6 +86,47 @@ def test_static_app_still_loads_without_key(with_key):
     assert res.status_code == 200
 
 
+# --- health endpoint stays reachable for container healthchecks -------------
+
+def test_health_is_reachable_without_key(with_key):
+    """The Docker HEALTHCHECK sends no X-API-Key, so /api/health must not
+    require one — otherwise the container is reported unhealthy forever."""
+    res = with_key.test_client().get("/api/health")
+
+    assert res.status_code == 200
+
+
+def test_health_returns_payload_without_key(with_key):
+    """Exempting the route must not hollow it out."""
+    res = with_key.test_client().get("/api/health")
+
+    assert "db_version" in res.get_json()
+
+
+def test_health_does_not_leak_the_secret(with_key):
+    """The exemption must not turn into a way to read the configured key."""
+    _seed_settings()
+    res = with_key.test_client().get("/api/health")
+
+    assert "s3cr3t-test-key" not in res.get_data(as_text=True)
+
+
+def test_other_api_routes_stay_protected(with_key):
+    """Only /api/health is exempt — the guard must not leak to its neighbours."""
+    client = with_key.test_client()
+
+    assert client.get("/api/settings").status_code == 401
+    assert client.get("/api/flights").status_code == 401
+    assert client.get("/api/backup/export").status_code == 401
+
+
+def test_health_subpaths_are_not_exempt(with_key):
+    """The exemption is the exact path, not a prefix match."""
+    res = with_key.test_client().get("/api/health/extra")
+
+    assert res.status_code == 401
+
+
 def test_index_html_injects_key_when_configured(with_key):
     res = with_key.test_client().get("/")
 

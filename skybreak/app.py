@@ -123,6 +123,13 @@ _SECRET_KEYS = frozenset(("telegram_bot_token",))
 _API_KEY_ENV = "SKYBREAK_API_KEY"
 
 
+# Routes that must stay reachable without the shared secret. The container
+# HEALTHCHECK (and any reverse proxy probing it) cannot send an X-API-Key, so
+# guarding this route would mark a healthy container unhealthy forever. It
+# exposes only run metadata and airport freshness, never settings or secrets.
+_PUBLIC_API_PATHS = frozenset(("/api/health",))
+
+
 def _api_key():
     """The configured API key, or None when auth is disabled."""
     key = os.environ.get(_API_KEY_ENV, "")
@@ -144,9 +151,12 @@ def _require_api_key():
     """Guard every /api/* route when a shared secret is configured.
 
     The SPA shell and static assets stay public so the browser can load the
-    page and receive the injected key.
+    page and receive the injected key. ``_PUBLIC_API_PATHS`` stays public as
+    well so container healthchecks work without the secret.
     """
     if not request.path.startswith("/api/"):
+        return None
+    if request.path in _PUBLIC_API_PATHS:
         return None
     if _api_key() is None:
         return None
