@@ -9,7 +9,7 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
 
 ## 🔴 Security
 
-- [ ] **S1 — Telegram bot token leaked by `GET /api/settings`**
+- [x] **S1 — Telegram bot token leaked by `GET /api/settings`**
   - Branch: `fix/settings-secret-leak`
   - `app.py:299-314` returns every `settings` row unfiltered.
   - `_SECRET_KEYS` (app.py:895) exists and `backup_export` filters correctly;
@@ -18,14 +18,14 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
     so the UI can still show state without the value.
   - Test: assert token absent from response, boolean present.
 
-- [ ] **S2 — SQL injection in `POST /api/backup/import`**
+- [x] **S2 — SQL injection in `POST /api/backup/import`**
   - Branch: `fix/backup-import-sqli`
   - `app.py:1082-1091` builds the column list from request-body JSON keys and
     interpolates it raw into SQL. Values are parameterised; identifiers are not.
   - Fix: validate every key against `PRAGMA table_info(<table>)`, reject unknown.
   - Test: injection payload rejected, legitimate import still works.
 
-- [ ] **S3 — No authentication on any endpoint**
+- [x] **S3 — No authentication on any endpoint**
   - Branch: `fix/api-shared-secret-auth`
   - No `before_request`, no session, no token anywhere.
   - Fix (per user direction): shared secret between frontend and backend,
@@ -44,13 +44,13 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
 
 ## 🟠 Performance
 
-- [ ] **P1 — Full table scan on the turnaround return-leg query**
+- [x] **P1 — Full table scan on the turnaround return-leg query**
   - Branch: `perf/to-icao-index`
   - `WHERE to_icao = ?` → `SCAN flights` (EXPLAIN-confirmed).
   - Fix: migration v18 adding `idx_flights_to_departure (to_icao, departure_time)`.
   - Test: migration version bump + query plan uses the index.
 
-- [ ] **P2 — `date()` wrapper defeats the index in `/api/flights`**
+- [x] **P2 — `date()` wrapper defeats the index in `/api/flights`**
   - Branch: `perf/flights-date-range`
   - Fix: rewrite `date(departure_time) = ?` as a range predicate.
   - Test: same results as before, plan uses the index.
@@ -103,11 +103,11 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
   - Branch: `chore/pin-requirements`
   - 9 of 10 deps in `requirements.txt` are unpinned → non-reproducible builds.
 
-- [ ] **O2 — README errors**
+- [x] **O2 — README errors**
   - Branch: `fix/readme-accuracy`
   - Claims port 5000 (actual 80); tells users `npm start` (no such script).
 
-- [ ] **O3 — `docker-compose.yml.example` breaks schedulers**
+- [x] **O3 — `docker-compose.yml.example` breaks schedulers**
   - Branch: `fix/compose-example-command`
   - Uses `flask --app skybreak/app run`, bypassing `__main__`, so the price and
     refresh schedulers never start.
@@ -155,6 +155,36 @@ Deliberately deferred — too large for one autonomous PR each:
 
 | Item | Branch | PR | CI | Merged |
 |---|---|---|---|---|
-| S1 | `fix/settings-secret-leak` | | | |
-| S2 | `fix/backup-import-sqli` | | | |
-| S3 | `fix/api-shared-secret-auth` | | | |
+| S1 | `fix/settings-secret-leak` | #90 | pass | `0280f21` |
+| S2 | `fix/backup-import-sqli` | #91 | pass | `0821eb8` |
+| S3 | `fix/api-shared-secret-auth` | #92 | pass | `563a573` |
+| P1 | `perf/to-icao-index` | #93 | pass | `e8c22a1` |
+| O3 | `fix/compose-command` | #94 | pass | `9eb9c44` |
+| O2 | `fix/readme-accuracy` | #95 | pass | `595af77` |
+| P2 | `perf/flights-date-range` | #96 | pass | `8442404` |
+
+Baseline at review time was 196 passed / 2 skipped; the suite is now
+**243 passed / 2 skipped** on `main`.
+
+### Notes from the fixes
+
+- **S3** added an optional shared secret (`SKYBREAK_API_KEY`). Unset means no
+  auth, so existing single-user deployments keep working; set it to require a
+  matching `X-API-Key` header on `/api/*`.
+- **P1** needed migration v18 (`idx_flights_to_departure`); verified the plan
+  changed from `SCAN flights` to `SEARCH ... USING COVERING INDEX`.
+- **O3** was a real bug, not a doc typo: `flask --app skybreak/app run` never
+  executes the `__main__` block, so both schedulers silently never started.
+- **O2** used CRA's built-in `proxy` field. An earlier revision added
+  `http-proxy-middleware` as a devDependency, which forced a lockfile
+  regeneration that broke `npm ci` in the Docker build (old npm in the image
+  rejected the pruned nested `yaml` entry).
+- **P2** replaced `date(departure_time) = ?` with a half-open range: 14.0ms →
+  4.8ms on a 60k-row table, same rows returned.
+
+### Found while fixing (not in the original review)
+
+- `fetch_airport_name()` in `skybreak/airport_lookup.py` calls `code.upper()`
+  with no `None` guard. `flights.destination_icao` is nullable and is passed
+  straight in from `/api/flights`, so a row with a NULL destination 500s.
+  Needs its own branch.
