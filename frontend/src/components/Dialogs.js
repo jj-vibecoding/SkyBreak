@@ -259,7 +259,7 @@ export function ToastProvider({ children }) {
     });
   }, [registerDispatch]);
 
-  // Listen for global showToast CustomEvents (App.js, AirportsTab, SettingsTab dispatch these)
+  // Listen for global showToast CustomEvents (App.js, FlightsTab, SettingsTab dispatch these)
   useEffect(() => {
     const handler = (e) => {
       const { message, type } = e.detail || {};

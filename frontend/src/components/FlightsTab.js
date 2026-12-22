@@ -1,6 +1,6 @@
 // D4/D7: Responsive FlightsTab — flex-wrap for status line (Fix #17), 
 //        scroll-x for tables, touch targets ≥44px (Fix #6).
-// Merged AirportsTab: add/remove airports + per-airport refresh at bottom.
+// Also owns add/remove airports + per-airport refresh at the bottom.
 import React, { useState, useEffect } from 'react';
 import { formatTime } from '../utils/format';
 import { useMediaQuery } from '../hooks/useMediaQuery';
@@ -219,7 +219,7 @@ export default function FlightsTab({ list, setList, onFetchNow, fetchRunning }) 
       })}
       {!list.length && <div style={{ color: '#94a3b8', fontSize: 14 }}>No airports saved yet. Add one below.</div>}
 
-      {/* ── Saved Airports + Add Airport (merged from AirportsTab) ── */}
+      {/* ── Saved Airports + Add Airport ── */}
       <div style={{ marginTop: 24, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 16 }}>
         <h4 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 700, color: '#f8fafc' }}>Saved Airports</h4>
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
