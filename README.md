@@ -22,6 +22,25 @@ docker compose up -d --build
 The app is served on http://localhost:8088 (API + frontend, single container).
 Flight data and settings persist in the mounted `/data` volume.
 
+## API Authentication (optional)
+By default the API is open. Set a shared secret to require it:
+
+```bash
+export SKYBREAK_API_KEY="$(openssl rand -hex 32)"
+docker compose up -d
+```
+
+When `SKYBREAK_API_KEY` is set:
+- every `/api/*` request must send the key as an `X-API-Key` header, or it gets
+  a `401`;
+- the key is injected into `index.html` at page load, so the bundled frontend
+  authenticates itself automatically — no extra configuration in the browser;
+- the SPA shell and static assets stay public so the page can load.
+
+Leaving the variable empty (or unset) disables the check, which keeps local
+development and the test suite working unchanged. Prefer enabling it whenever
+port 8088 is reachable from anything other than localhost.
+
 ## Development Setup
 ```bash
 # Backend

@@ -4,4 +4,11 @@ services:
     image: ghcr.io/jj-vibecoding/skybreak:main
     volumes:    ["/opt/skybreak/:/data/"]
     ports: ["8088:80"]
+    # Shared secret between the SPA and the API. When set, every /api/* request
+    # must send it back as an X-API-Key header; the key is injected into
+    # index.html at page load so the bundled frontend authenticates itself.
+    # Leave empty to disable auth (not recommended if port 8088 is reachable
+    # from anything other than localhost).
+    environment:
+      SKYBREAK_API_KEY: ${SKYBREAK_API_KEY:-}
     command: python -m flask --app skybreak/app run --host=0.0.0.0 --port=80
