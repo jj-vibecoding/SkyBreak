@@ -3,6 +3,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger(__name__)
 
 from datetime import datetime, timedelta, timezone
+import hmac
+import json
 import os
 import sqlite3
 import threading
@@ -11,7 +13,7 @@ from zoneinfo import ZoneInfo
 # Standard + third-party
 import airportsdata
 _AIRPORTS = airportsdata.load('IATA')
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response
 
 # Project modules
 from skybreak.airport import add_airport, delete_airport, validate_iata
@@ -76,6 +78,45 @@ _price_in_progress = False
 # helpers so every route can consult the same list.
 _SECRET_KEYS = frozenset(("telegram_bot_token",))
 
+# Optional shared secret between the SPA and the API. Read at call time so a
+# changed environment takes effect without a code change.
+_API_KEY_ENV = "SKYBREAK_API_KEY"
+
+
+def _api_key():
+    """The configured API key, or None when auth is disabled."""
+    key = os.environ.get(_API_KEY_ENV, "")
+    return key.strip() or None
+
+
+def _api_key_valid(provided):
+    """Constant-time comparison of the supplied key against the configured one."""
+    expected = _api_key()
+    if expected is None:
+        return True
+    if not provided:
+        return False
+    return hmac.compare_digest(provided, expected)
+
+
+@app.before_request
+def _require_api_key():
+    """Guard every /api/* route when a shared secret is configured.
+
+    The SPA shell and static assets stay public so the browser can load the
+    page and receive the injected key.
+    """
+    if not request.path.startswith("/api/"):
+        return None
+    if _api_key() is None:
+        return None
+    provided = request.headers.get("X-API-Key") or request.args.get("api_key")
+    if not _api_key_valid(provided):
+        logger.warning("Rejected unauthenticated request to %s", request.path)
+        return jsonify({"error": "Unauthorized: missing or invalid API key"}), 401
+    return None
+
+
 # Ensure schema exists before serving requests. The earlier _preload_airport_cache
 # call is harmless on a fresh DB (it catches the "no table yet" case and the
 # lookup caches fill lazily afterward).
@@ -107,7 +148,23 @@ def remove_airport(code):
 @app.route("/")
 @app.route("/<path:path>")
 def index(path=""):
-    return send_from_directory(FRONTEND_BUILD_DIR, "index.html")
+    html_path = os.path.join(FRONTEND_BUILD_DIR, "index.html")
+    with open(html_path, "r", encoding="utf-8") as f:
+        html = f.read()
+
+    key = _api_key()
+    if key:
+        # Inject the shared secret so the SPA can authenticate its API calls.
+        # json.dumps escapes quotes/backslashes; the replace() guards against a
+        # value containing "</script>" breaking out of the tag.
+        snippet = (
+            "<script>window.__SKYBREAK_API_KEY__ = "
+            + json.dumps(key).replace("</", "<\\/")
+            + ";</script>"
+        )
+        html = html.replace("</head>", f"{snippet}</head>", 1)
+
+    return Response(html, mimetype="text/html")
 
 @app.route("/api/flights", methods=["GET"])
 def list_flights():
