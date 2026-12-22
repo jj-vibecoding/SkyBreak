@@ -71,6 +71,10 @@ _scrape_in_progress = False
 _price_lock = threading.Lock()
 _price_in_progress = False
 
+# Settings that must never be returned by the API. Kept next to the cached
+# helpers so every route can consult the same list.
+_SECRET_KEYS = frozenset(("telegram_bot_token",))
+
 # Ensure schema exists before serving requests. The earlier _preload_airport_cache
 # call is harmless on a fresh DB (it catches the "no table yet" case and the
 # lookup caches fill lazily afterward).
@@ -310,7 +314,11 @@ def settings():
         conn = connect_db()
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         conn.close()
-        return jsonify({r[0]: r[1] for r in rows})
+        # Never return secrets. The UI only needs to know whether a token is
+        # set, so report that as a boolean instead of the value itself.
+        result = {r[0]: r[1] for r in rows if r[0] not in _SECRET_KEYS}
+        result["telegram_configured"] = bool(get_setting("telegram_bot_token"))
+        return jsonify(result)
 
 
 @app.route("/api/trip-configs", methods=["GET"])
@@ -890,10 +898,6 @@ def update_missing_prices():
 
 
 # ── Health Dashboard ────────────────────────────────────────────────────────
-
-# Secret keys that must never appear in backup exports.
-_SECRET_KEYS = frozenset(("telegram_bot_token",))
-
 
 @app.route("/api/health")
 def health():
