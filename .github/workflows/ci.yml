@@ -2,7 +2,7 @@ name: Vacation CI
 
 on:
   push:
-    branches: [main, 'story-*', 'fix-*', 'bugfix*']
+    branches: [main, 'story-*', 'fix/*', 'bugfix/*', 'feature/*', 'chore/*', 'perf/*', 'refactor/*', 'ci/*', 'docs/*', 'test/*', 'openhands/*']
   pull_request:
     branches: [main]
 
