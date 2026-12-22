@@ -3,7 +3,14 @@ URL = "https://raw.githubusercontent.com/jpatokal/openflights/master/data/airpor
 _airport_cache = {}
 
 def fetch_airport_name(iata_code: str) -> str:
-    code = iata_code.upper()
+    # A missing code is a normal data condition, not an error: flights.
+    # destination_icao / airport_icao are nullable, so callers hand us None
+    # regularly. Return '' and let the caller fall back to the raw value.
+    if not isinstance(iata_code, str):
+        return ""
+    code = iata_code.strip().upper()
+    if not code:
+        return ""
     if code in _airport_cache:
         return _airport_cache[code]
     try:
