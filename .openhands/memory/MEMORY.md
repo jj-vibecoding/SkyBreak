@@ -103,3 +103,13 @@ Token masked in output; never commit raw value.
 - useConfirm/ToastProvider (Dialogs.js): Jede Komponente, die showConfirm() nutzt, MUSS ihr eigenes <ConfirmDialog/> im Root rendern — sonst löst das Promise nie auf (UI friert). ToastProvider hört auf window CustomEvent "showToast".
 - ChartModal: SVG viewBox muss responsive sein (getChartWidth = min(innerWidth-48,720)); Punkte/Tooltip-Clamp/Legende skalieren damit; Legende < 480px unter den Chart.
 - Container skybreak-skybreak-1 wurde mit plain `docker run` gestartet (kein Compose-Label). Identische Config: -p 8088:80 -v /opt/skybreak/:/data/ -e DB_FILE=/data/skybreak.db, image skybreak-local, cmd python -m skybreak.app.
+
+# Full Project Review (2026-12-22) — see .openhands/memory/2026-12-22.md
+- Review-only (no source changed); report at `doc/review-2026-12.md`. Baseline: pytest 196 passed/2 skipped, bundle 63.85 kB gzip.
+- 3 security holes reproduced LIVE via Flask test_client (not inferred): (1) `GET /api/settings` returns the Telegram bot token unfiltered — `_SECRET_KEYS` exists at app.py:895 and backup_export filters correctly, the filter was just never applied on this route; (2) SQL injection in `POST /api/backup/import` — column list built from request-body JSON keys and interpolated raw (values ARE parameterised, identifiers are not); (3) no auth on any endpoint.
+- Exploit-testing gotcha: the first two injection attempts failed on binding-count mismatch (ProgrammingError), which `except Exception: pass` then swallows. A silent failure there is NOT evidence of safety — align the bindings to prove the sink.
+- Perf, EXPLAIN-confirmed: `WHERE to_icao = ?` in find_short_trips = full table scan (no to_icao-leading index; idx_fluege_matching starts with airport_icao). `/api/flights?date=` wraps the column in `date()` so the index is only partly used. Do NOT re-optimize list_favorites — the N+1 fixes (09319de, 518b66a) genuinely landed.
+- Debt hotspots: app.py = 1132 lines / 40+ routes; 42 raw `connect_db()` vs 3 `connection()` ctx-mgr uses (leaks on exception since close() isn't in finally); 365 hardcoded hex colors vs a 15-class global.css; NO linter/formatter configured anywhere (root cause of the drift); 9/10 requirements.txt deps unpinned.
+- Dead files still awaiting a user delete decision: frontend/src/components/Layout.jsx + AirportsTab.js (both zero importers).
+- README is wrong 3 ways: claims port 5000 (actual 80), tells users `npm start` (no such script), and docker-compose.yml.example's `flask --app` command bypasses `__main__` so schedulers never start.
+- architecture.md misses 4 shipped features entirely (health dashboard, Telegram, backup/export, refresh scheduler).

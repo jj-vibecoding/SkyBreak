@@ -17,6 +17,7 @@ export default function SettingsTab() {
     google_consent_cookie: SOCS_DEFAULT,
   });
   const [telegramToken, setTelegramToken] = useState('');
+  const [telegramConfigured, setTelegramConfigured] = useState(false);
   const [telegramChatId, setTelegramChatId] = useState('');
   const [testSending, setTestSending] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -30,7 +31,8 @@ export default function SettingsTab() {
         refresh_interval_days: data.refresh_interval_days || '7',
         google_consent_cookie: data.google_consent_cookie || SOCS_DEFAULT,
       });
-      setTelegramToken(data.telegram_bot_token || '');
+      setTelegramToken('');
+      setTelegramConfigured(!!data.telegram_configured);
       setTelegramChatId(data.telegram_chat_id || '');
     }).catch(() => {});
   }, []);
@@ -147,8 +149,14 @@ export default function SettingsTab() {
             <div>
               <label htmlFor="telegramBotToken" style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc' }}>Bot Token</label>
               <input id="telegramBotToken" type="password" value={telegramToken}
-                onChange={e => setTelegramToken(e.target.value)} placeholder="123456:ABC-DEF..."
+                onChange={e => setTelegramToken(e.target.value)}
+                placeholder={telegramConfigured ? '•••••••• (saved — enter to replace)' : '123456:ABC-DEF...'}
                 style={{ ...inputStyle, maxWidth: 420, fontSize: 14 }} />
+              {telegramConfigured && (
+                <div style={{ fontSize: 12, color: '#10b981', marginTop: 4 }}>
+                  A bot token is already configured. Leave this field empty to keep it.
+                </div>
+              )}
             </div>
             <div>
               <label htmlFor="telegramChatId" style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc' }}>Chat ID</label>
@@ -160,8 +168,8 @@ export default function SettingsTab() {
               <button onClick={handleSaveTelegram} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#38bdf8', color: '#0f172a', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
                 Save Telegram Settings
               </button>
-              <button onClick={testNotification} disabled={testSending || !telegramToken || !telegramChatId}
-                style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: testSending ? '#475569' : '#f59e0b', color: '#0f172a', fontWeight: 700, fontSize: 13, cursor: testSending || !telegramToken || !telegramChatId ? 'not-allowed' : 'pointer', opacity: testSending || !telegramToken || !telegramChatId ? 0.6 : 1 }}>
+              <button onClick={testNotification} disabled={testSending || (!telegramToken && !telegramConfigured) || !telegramChatId}
+                style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: testSending ? '#475569' : '#f59e0b', color: '#0f172a', fontWeight: 700, fontSize: 13, cursor: testSending || (!telegramToken && !telegramConfigured) || !telegramChatId ? 'not-allowed' : 'pointer', opacity: testSending || (!telegramToken && !telegramConfigured) || !telegramChatId ? 0.6 : 1 }}>
                 {testSending ? 'Sending...' : 'Send Test Message'}
               </button>
             </div>
