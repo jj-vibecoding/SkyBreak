@@ -18,10 +18,15 @@ def _readme():
 
 
 def _app_port():
-    """The port the backend actually binds to."""
+    """The port the backend binds to when PORT is unset.
+
+    The container runs unprivileged and cannot bind 80, so the port is
+    configurable; 80 stays the default for local development.
+    """
     source = (REPO / "skybreak" / "app.py").read_text(encoding="utf-8")
-    match = re.search(r'app\.run\([^)]*port=(\d+)', source)
-    return int(match.group(1))
+    match = re.search(r'app\.run\([^)]*port=(?:int\([^)]*\)|\d+)', source)
+    default = re.search(r'get\("PORT",\s*"(\d+)"\)', source)
+    return int(default.group(1) if default else match.group(0).rsplit("=", 1)[1])
 
 
 def test_readme_does_not_claim_port_5000():

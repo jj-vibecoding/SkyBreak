@@ -1206,4 +1206,5 @@ if __name__ == "__main__":
 
     start_price_scheduler()
     start_refresh_scheduler()
-    app.run(host="0.0.0.0", port=80)
+    # Port 80 needs root; the container runs unprivileged, so it is configurable.
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "80")))
