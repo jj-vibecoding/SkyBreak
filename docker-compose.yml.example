@@ -11,4 +11,6 @@ services:
     # from anything other than localhost).
     environment:
       SKYBREAK_API_KEY: ${SKYBREAK_API_KEY:-}
-    command: python -m flask --app skybreak/app run --host=0.0.0.0 --port=80
+    # Must match the Dockerfile CMD. `flask --app skybreak/app run` bypasses the
+    # __main__ block, so the price and refresh schedulers would never start.
+    command: python -m skybreak.app
