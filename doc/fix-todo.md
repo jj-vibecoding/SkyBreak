@@ -164,20 +164,20 @@ Deliberately deferred — too large for one autonomous PR each:
 | P2 | `perf/flights-date-range` | #96 | pass | `8442404` |
 | P3 | `perf/turnaround-favorite-lookup` | #97 | pass | `ccf6e26` |
 | — | `fix/airport-lookup-null-code` | #98 | pass | `14e7007` |
-| C1 | `chore/add-lint-config` | — | pending | `b420aad` |
-| C2 | `chore/remove-vacuous-tests` | — | pending | `e69d6f3` |
-| C3 | `refactor/duration-helper` | — | pending | `bdcdbdc` |
-| C4 | `chore/remove-dead-components` | — | pending | `6fa893d` |
-| C5 | `refactor/connection-context-manager` | — | pending | `798d743` |
-| C6 | `chore/comment-cleanup` | — | pending | `4aef828` |
-| O1 | `chore/pin-requirements` | — | pending | `1c8d632` |
-| O4 | `chore/docker-hardening` | — | pending | `df652a4` |
-| O5 | `ci/fix-branch-filter` | — | pending | `85335a9` |
-| D1+D2 | `docs/architecture-refresh` | — | pending | `9725c82` |
+| C1 | `chore/add-lint-config` | #100 | pass | `7f9265b` |
+| C2 | `chore/remove-vacuous-tests` | #101 | pass | `81ba3f6` |
+| C3 | `refactor/duration-helper` | #102 | pass | `8a5ec1f` |
+| C4 | `chore/remove-dead-components` | #103 | pass | `9093931` |
+| C5 | `refactor/connection-context-manager` | #104 | pass | `6283754` |
+| C6 | `chore/comment-cleanup` | #105 | pass | `3b5e203` |
+| O1 | `chore/pin-requirements` | #106 | pass | `7245106` |
+| O4 | `chore/docker-hardening` | #107 | pass | `3a8dbdc` |
+| O5 | `ci/fix-branch-filter` | #108 | pass | `1f2d19c` |
+| D1+D2+D3 | `docs/architecture-refresh` | #109 | pass | `bd928d7` |
 | S4 | `fix/api-auth-frontend-headers` | #99 | pass | `767bb99` |
 
 Baseline at review time was 196 passed / 2 skipped; the suite is now
-**306 passed / 2 skipped**.
+**315 passed / 2 skipped**.
 
 ### Notes from the fixes
 
