@@ -6,6 +6,7 @@
     "@rollup/pluginutils": "^5.4.0"
   },
   "scripts": {
+    "start": "react-scripts start",
     "build": "react-scripts build"
   },
   "browserslist": {
@@ -19,5 +20,6 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
-  }
+  },
+  "proxy": "http://localhost:80"
 }
