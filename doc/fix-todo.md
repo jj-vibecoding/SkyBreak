@@ -55,7 +55,7 @@ Baseline: `pytest` → 196 passed, 2 skipped. Frontend build → 63.85 kB gzip.
   - Fix: rewrite `date(departure_time) = ?` as a range predicate.
   - Test: same results as before, plan uses the index.
 
-- [ ] **P3 — O(n×m) favorite matching in `/api/turnarounds`**
+- [x] **P3 — O(n×m) favorite matching in `/api/turnarounds`**
   - Branch: `perf/turnaround-favorite-lookup`
   - `any(... for fav in fav_set)` inside the results loop (app.py:856-863).
   - Fix: precompute a lookup dict keyed on the stable parts.
@@ -162,9 +162,11 @@ Deliberately deferred — too large for one autonomous PR each:
 | O3 | `fix/compose-command` | #94 | pass | `9eb9c44` |
 | O2 | `fix/readme-accuracy` | #95 | pass | `595af77` |
 | P2 | `perf/flights-date-range` | #96 | pass | `8442404` |
+| P3 | `perf/turnaround-favorite-lookup` | #97 | pass | `ccf6e26` |
+| — | `fix/airport-lookup-null-code` | #98 | pass | `14e7007` |
 
 Baseline at review time was 196 passed / 2 skipped; the suite is now
-**243 passed / 2 skipped** on `main`.
+**259 passed / 2 skipped** on `main`.
 
 ### Notes from the fixes
 
@@ -181,10 +183,16 @@ Baseline at review time was 196 passed / 2 skipped; the suite is now
   rejected the pruned nested `yaml` entry).
 - **P2** replaced `date(departure_time) = ?` with a half-open range: 14.0ms →
   4.8ms on a 60k-row table, same rows returned.
+- **P3** indexed the favorite match by `(dest, out_f, ret_f)`: 2567.7ms → 4.1ms
+  on 5000×5000, identical flags. Covered by characterization tests so the
+  refactor is provably behaviour-preserving.
+- **#98** (found during the review, not in the original list) guarded
+  `fetch_airport_name()` against a NULL code — one flight row with a NULL
+  `destination_icao` used to 500 the whole `/api/flights` endpoint.
 
 ### Found while fixing (not in the original review)
 
-- `fetch_airport_name()` in `skybreak/airport_lookup.py` calls `code.upper()`
-  with no `None` guard. `flights.destination_icao` is nullable and is passed
-  straight in from `/api/flights`, so a row with a NULL destination 500s.
-  Needs its own branch.
+- ~~`fetch_airport_name()` in `skybreak/airport_lookup.py` calls `code.upper()`
+  with no `None` guard.~~ **Fixed in #98.** `flights.destination_icao` is
+  nullable and is passed straight in from `/api/flights`, so a row with a NULL
+  destination 500'd the endpoint.
