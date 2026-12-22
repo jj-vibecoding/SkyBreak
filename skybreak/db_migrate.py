@@ -421,11 +421,29 @@ def migration_v17(conn):
     _bump(conn, 17)
 
 
+def migration_v18(conn):
+    """Add an index leading with to_icao for the turnaround return-leg lookup.
+
+    ``find_short_trips`` matches return legs with ``WHERE to_icao = ?``. The
+    existing ``idx_fluege_matching`` leads with ``airport_icao``, so it cannot
+    serve that lookup and the query fell back to a full table scan.
+    """
+    cols = _table_cols(conn, "flights")
+    if cols and {"to_icao", "departure_time"} <= set(cols):
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_flights_to_departure "
+            "ON flights (to_icao, departure_time)"
+        )
+
+    conn.commit()
+    _bump(conn, 18)
+
+
 MIGRATIONS = [
     migration_v1, migration_v2, migration_v3, migration_v4, migration_v5,
     migration_v6, migration_v7, migration_v8, migration_v9, migration_v10,
     migration_v11, migration_v12, migration_v13, migration_v14, migration_v15,
-    migration_v16, migration_v17,
+    migration_v16, migration_v17, migration_v18,
 ]
 
 
