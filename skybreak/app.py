@@ -911,14 +911,24 @@ def find_short_trips():
     conn = connect_db()
     fav_rows = conn.execute("SELECT outbound_trip_date, destination_airport, outbound_flight_number, return_flight_number, return_trip_date FROM favorite_trips").fetchall()
     conn.close()
-    # Each favorite keyed by (out_date, dest, out_f, ret_f, ret_date). The old
-    # tuple duplicated the return flight number in place of the return date and
-    # the match only compared the first four fields, so a favorite with a
-    # concrete return date flagged turnarounds returning on any other day.
-    fav_set = {
-        (r[0] or '', r[1] or '', r[2] or '', r[3] or '', r[4] or '')
-        for r in fav_rows
-    }
+    # Each favorite is keyed by (dest, out_f, ret_f) — the three fields that
+    # always match exactly — with the two permissive date fields kept as values.
+    # An earlier revision stored (out_date, dest, out_f, ret_f, ret_date) but
+    # duplicated the return flight number in place of the return date and only
+    # compared four fields, so a favorite with a concrete return date flagged
+    # turnarounds returning on any other day.
+    #
+    # Indexed by (dest, out_f, ret_f) so a result only inspects the favorites
+    # that can possibly match, instead of scanning every favorite per result.
+    # The two date fields stay conditional because they are permissive:
+    # fav_ret_date == '' matches any return day, and an empty trip_date on the
+    # result side matches any favorite outbound date.
+    fav_index: dict[tuple[str, str, str], list[tuple[str, str]]] = {}
+    for out_date, dest, out_f, ret_f, ret_date in fav_rows:
+        fav_index.setdefault(
+            (dest or "", out_f or "", ret_f or ""), []
+        ).append((out_date or "", ret_date or ""))
+
     for item in ergebnisse:
         trip_date = str(item.get("hinflug_abflug_zeit", "")).split()[0] if item.get("hinflug_abflug_zeit") else ""
         turn_ret_date = str(item.get("rueckflug_abflug_zeit", "")).split()[0] if item.get("rueckflug_abflug_zeit") else ""
@@ -929,12 +939,9 @@ def find_short_trips():
         # return date stays permissive, otherwise the turnaround must return on
         # the day the favorite expects.
         item["is_favorite"] = any(
-            (fav[0] == trip_date or trip_date == '') and
-            (fav[1] == dest) and
-            (fav[2] == out_f) and
-            (fav[3] == ret_f) and
-            (fav[4] == '' or turn_ret_date == fav[4])
-            for fav in fav_set
+            (fav_out_date == trip_date or trip_date == '') and
+            (fav_ret_date == '' or turn_ret_date == fav_ret_date)
+            for fav_out_date, fav_ret_date in fav_index.get((dest, out_f, ret_f), ())
         )
     return jsonify({"turnarounds": ergebnisse, "count": len(ergebnisse), "algorithm": "sql_filter_hash_join"})
 
