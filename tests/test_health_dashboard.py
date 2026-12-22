@@ -181,7 +181,13 @@ class TestBackupExport:
         assert resp.status_code == 200
         data = resp.get_json()
         assert data["version"] == 1
-        assert data["db_version"] == 17
+        # Compare against the DB itself rather than a hardcoded number, so this
+        # test does not need editing for every future migration.
+        from skybreak.db_migrate import get_current_version
+
+        conn = connect_db()
+        assert data["db_version"] == get_current_version(conn)
+        conn.close()
         assert any(a["code"] == "FRA" for a in data["airports"])
         assert any(f["destination_airport"] == "CDG" for f in data["favorite_trips"])
         assert any(c["name"] == "MyConfig" for c in data["trip_search_configs"])

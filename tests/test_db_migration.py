@@ -3,7 +3,10 @@ favorite columns dropped, unique index recreated, idempotency, and a clean
 script run. v13 adds trip_search_configs; v14 adds trip_price_quotes for
 on-demand price quotes in TripsTab; v15 adds scrape_runs + price_runs for
 the health dashboard; v17 ensures the unique index on favorite_trips exists
-and cleans up any duplicates.
+and cleans up any duplicates; v18 indexes to_icao for the return-leg lookup.
+
+The expected version is derived from ``m.MIGRATIONS`` so adding a migration does
+not require editing every assertion here.
 """
 import os
 import pathlib
@@ -12,6 +15,9 @@ import subprocess
 import sys
 
 import skybreak.db_migrate as m
+
+# Latest schema version, derived rather than hardcoded.
+LATEST = len(m.MIGRATIONS)
 
 
 def _fresh_db(tmp_path):
@@ -38,7 +44,7 @@ def _version(db):
 def test_fresh_db_reaches_latest(tmp_path):
     db = _fresh_db(tmp_path)
     m.apply_migrations(db)
-    assert _version(db) == 17
+    assert _version(db) == LATEST
 
 
 def test_v11_drops_stale_columns(tmp_path):
@@ -87,7 +93,7 @@ def test_v17_cleans_duplicates_and_recreates_index(tmp_path):
 
     # Re-run migrations — v17 should deduplicate and add the unique index
     m.apply_migrations(db)
-    assert _version(db) == 17
+    assert _version(db) == LATEST
 
     conn = sqlite3.connect(db)
     # Only one row should remain (the one with higher id)
@@ -124,7 +130,7 @@ def test_partial_v11_db_upgraded_to_latest(tmp_path):
     conn.commit()
     conn.close()
     m.apply_migrations(db)
-    assert _version(db) == 17
+    assert _version(db) == LATEST
     cols = _cols(db, "flights")
     for c in ("flight_date", "arrival_date", "departure", "arrival", "month_key"):
         assert c in cols, f"{c} should be added by v12"
@@ -142,7 +148,7 @@ def test_v13_db_upgraded_to_v14(tmp_path):
     conn.commit()
     conn.close()
     m.apply_migrations(db)
-    assert _version(db) == 17
+    assert _version(db) == LATEST
     cols = _cols(db, "trip_search_configs")
     assert {"id", "name", "start_weekdays", "max_trip_days"} <= cols
     conn = sqlite3.connect(db)
@@ -161,7 +167,7 @@ def test_v14_creates_trip_price_quotes_table(tmp_path):
     conn.commit()
     conn.close()
     m.apply_migrations(db)
-    assert _version(db) == 17
+    assert _version(db) == LATEST
     # Verify the new table exists with expected columns
     cols = _cols(db, "trip_price_quotes")
     for c in ("start_airport", "destination_airport", "outbound_date",
@@ -178,7 +184,7 @@ def test_migration_is_idempotent(tmp_path):
     db = _fresh_db(tmp_path)
     m.apply_migrations(db)
     m.apply_migrations(db)  # must not raise on a second run
-    assert _version(db) == 17
+    assert _version(db) == LATEST
 
 
 def test_migrate_runs_as_script(tmp_path):
@@ -193,7 +199,7 @@ def test_migrate_runs_as_script(tmp_path):
         cwd=str(pathlib.Path.cwd()),
     )
     assert res.returncode == 0, f"stderr: {res.stderr}"
-    assert _version(db) == 17
+    assert _version(db) == LATEST
 
 
 def test_v15_creates_run_log_tables(tmp_path):
@@ -207,7 +213,7 @@ def test_v15_creates_run_log_tables(tmp_path):
     conn.commit()
     conn.close()
     m.apply_migrations(db)
-    assert _version(db) == 17
+    assert _version(db) == LATEST
     # Verify both new tables exist with expected columns
     scrape_cols = _cols(db, "scrape_runs")
     for c in ("started_at", "finished_at", "status", "airports", "flights_saved"):
