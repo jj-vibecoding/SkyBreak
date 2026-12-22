@@ -1,7 +1,10 @@
-import sqlite3, sys
+import sqlite3
+import sys
+
 sys.path.insert(0, '.')
 from skybreak.db import db_path
 from skybreak.db_migrate import apply_migrations
+
 
 def test_favorite_trips_table_exists_after_migration():
     # minimal: apply migrations and check table

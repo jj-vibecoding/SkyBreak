@@ -21,6 +21,10 @@ jobs:
         run: |
           pip install -r requirements-dev.txt -q
 
+      - name: Lint (ruff)
+        run: |
+          python -m ruff check .
+
       - name: Build frontend
         run: |
           cd frontend && npm ci && npm run build

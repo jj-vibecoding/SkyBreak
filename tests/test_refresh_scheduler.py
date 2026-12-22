@@ -7,10 +7,10 @@ Covers:
 - GET /api/refresh-status returns current config + state
 - Frontend SettingsTab wires the new field
 """
-import shutil
-import sys
 import os
 import pathlib
+import shutil
+import sys
 import tempfile
 
 sys.path.insert(0, '.')
@@ -27,20 +27,20 @@ def _teardown_env(tmp_dir):
 
 def _setup_test_env():
     """Create temp DB and set env vars like conftest does.
-    
+
     Captures the current DB_FILE (set by conftest.py session-scoped fixture)
     so we can restore it after each test.
     """
     _saved_db_file = os.environ.get('DB_FILE')
     _saved_build_dir = os.environ.get('FRONTEND_BUILD_DIR')
-    
+
     _tmp = pathlib.Path(tempfile.gettempdir()) / f'skybreak-refresh-test-{id(object())}'
     _tmp.mkdir(parents=True, exist_ok=True)
     db_path = _tmp / 'skybreak.db'
     build_dir = _tmp / 'build'
     os.environ['DB_FILE'] = str(db_path)
     os.environ.setdefault('FRONTEND_BUILD_DIR', str(build_dir))
-    
+
     return _tmp, db_path, _saved_db_file, _saved_build_dir
 
 
@@ -162,7 +162,7 @@ def test_start_refresh_scheduler_starts_background_job():
 
 def test_refresh_scheduler_calls_scrape_all_airports():
     """The refresh job actually calls scraper_job.scrape_all_airports()."""
-    from unittest.mock import patch, MagicMock
+    from unittest.mock import MagicMock, patch
 
     _tmp, db_path, saved_db, saved_build = _setup_test_env()
     try:

@@ -1,0 +1,70 @@
+[tool.ruff]
+# The container and CI run Python 3.11 (see Dockerfile / .github/workflows/ci.yml),
+# so the target version must match or ruff would suggest syntax we cannot use.
+target-version = "py311"
+line-length = 120
+extend-exclude = [
+    "frontend",
+    "frontend/build",
+    "__pycache__",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes
+    "W",    # pycodestyle warnings
+    "I",    # isort — import order
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+]
+
+# Rules that are real findings in this codebase but are tracked separately in
+# doc/fix-todo.md rather than blocking CI on day one:
+#   BLE001 / S110 / E722  broad `except Exception` + swallowed exceptions (C5, review S3)
+#   E501                  51 long lines, mostly SQL strings and test fixtures
+#   E701 / E702 / E741    compact one-line statements, ambiguous test names
+#   F401 / F841           unused imports and locals
+#   SIM*                  simplification suggestions
+# Enabling those now would leave CI red immediately; each gets its own change.
+ignore = [
+    # `except Exception:` around best-effort lookups is the established pattern
+    # in this codebase; tightening it is a separate change (C5 / review S3).
+    "BLE001",
+    "S110",
+    "E722",
+    # 51 long lines, mostly SQL strings and test fixtures.
+    "E501",
+    # Compact one-line statements in scraper_job.py, ambiguous names in
+    # test_frontend_responsive.py.
+    "E701",
+    "E702",
+    "E741",
+    # Unused imports/locals — cleanup is its own pass.
+    "F401",
+    "F841",
+    # Simplification suggestions.
+    "SIM",
+    # `datetime.timezone.utc` vs `datetime.UTC`: both are valid on 3.11.
+    "UP017",
+    # Explicit `strict=` on zip() is a behaviour change, not a lint fix.
+    "B905",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# skybreak/app.py configures logging *before* importing the rest, on purpose, so
+# import-time log output is not swallowed. That makes every later import
+# "not at top of file" by pycodestyle's definition.
+"skybreak/app.py" = ["E402"]
+# Tests import conftest-configured modules and re-import inside fixtures.
+"tests/*" = ["E402"]
+# kayak_direct.py is invoked as `python skybreak/kayak_direct.py` from
+# scraper_job, so the shebang is documentation rather than an exec marker.
+"skybreak/kayak_direct.py" = ["EXE001"]
+
+[tool.ruff.format]
+# `ruff format` is not rolled out yet (it would reformat ~3300 lines in one
+# pass); `ruff check` is the enforced gate. Enable formatting separately once
+# the codebase has been reformatted deliberately.
+quote-style = "double"

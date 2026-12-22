@@ -1,6 +1,8 @@
 import os
+
 from skybreak.airport import add_airport
-from skybreak.db import db_path, connect_db
+from skybreak.db import connect_db, db_path
+
 
 def test_airports_persist_in_correct_db():
     # The DB path comes from the environment (conftest sets it to a writable temp

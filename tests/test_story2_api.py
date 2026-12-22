@@ -1,6 +1,8 @@
-import pytest
-import sqlite3
 import os
+import sqlite3
+
+import pytest
+
 from skybreak.app import app
 
 DB_PATH = os.environ.get("DB_FILE", "/data/skybreak.db")

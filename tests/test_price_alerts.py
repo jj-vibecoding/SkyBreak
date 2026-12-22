@@ -15,7 +15,7 @@ Covers (per design-doc test plan):
 """
 import json
 import sys
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, '.')
 
@@ -493,6 +493,7 @@ class TestLastNotifications:
 
     def test_returns_sorted_newest_first(self, clean_db):
         import time
+
         from skybreak.db import connect_db
         from skybreak.notifications import last_notifications
 

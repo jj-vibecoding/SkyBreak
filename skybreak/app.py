@@ -1,26 +1,29 @@
 import logging
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-from datetime import datetime, timedelta, timezone
 import hmac
 import json
 import os
 import sqlite3
 import threading
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 # Standard + third-party
 import airportsdata
+
 _AIRPORTS = airportsdata.load('IATA')
-from flask import Flask, request, jsonify, send_from_directory, Response
+from flask import Flask, Response, jsonify, request, send_from_directory
+
+from skybreak import trip_configs
 
 # Project modules
 from skybreak.airport import add_airport, delete_airport, validate_iata
 from skybreak.airport_lookup import fetch_airport_name, fetch_city_country
 from skybreak.db import connect_db, get_setting, set_setting
 from skybreak.db_migrate import apply_migrations
-from skybreak import trip_configs
 
 # Configurable paths for testing vs production
 FRONTEND_BUILD_DIR = os.environ.get("FRONTEND_BUILD_DIR", "/app/frontend/build")
@@ -149,7 +152,7 @@ def remove_airport(code):
 @app.route("/<path:path>")
 def index(path=""):
     html_path = os.path.join(FRONTEND_BUILD_DIR, "index.html")
-    with open(html_path, "r", encoding="utf-8") as f:
+    with open(html_path, encoding="utf-8") as f:
         html = f.read()
 
     key = _api_key()
@@ -495,7 +498,7 @@ def list_favorites():
         for i in range(0, len(keys), chunk_size):
             chunk = keys[i:i + chunk_size]
             where_clause = " OR ".join(
-                f"(flight_number = ? AND date(departure_time) = ?)" for _ in chunk
+                "(flight_number = ? AND date(departure_time) = ?)" for _ in chunk
             )
             params = [item for pair in chunk for item in pair]
             for row in conn.execute(

@@ -1,8 +1,14 @@
-import json, logging, subprocess, sys, os
+import json
+import logging
+import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
+
 from skybreak.airport import fetch_airport_name
-from skybreak.db_migrate import apply_migrations
 from skybreak.db import connect_db, get_setting
+from skybreak.db_migrate import apply_migrations
+
 logger = logging.getLogger(__name__)
 
 def _run_kayak(airport, month, delay=None):
@@ -29,7 +35,7 @@ def _import_kayak_json(airport):
     path = f"{airport.upper()}_direct.json"
     if not os.path.exists(path): return []
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         return data.get("flights", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
     except Exception as e:
@@ -165,12 +171,12 @@ def scrape_all_airports():
 
 def start_price_scheduler():
     from apscheduler.schedulers.background import BackgroundScheduler
-    try: 
+    try:
         interval = int(get_setting("price_fetch_interval_hours") or "6")
     except Exception as e:
         logger.error("Fehler beim Lesen des Preis-Intervalls: %s", e)
         interval = 6
-    if interval <= 0: 
+    if interval <= 0:
         logger.info("Preis-Scheduler deaktiviert (intervall <= 0)")
         return
     try:

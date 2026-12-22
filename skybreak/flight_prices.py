@@ -1,8 +1,9 @@
 """Preisdaten pro Favorit aus DB lesen; Einzelpreis über get_flight_price abfragen."""
 import logging
 from datetime import datetime
-from skybreak.get_flight_price import get_flight_price
+
 from skybreak.db import connect_db
+from skybreak.get_flight_price import get_flight_price
 
 logger = logging.getLogger(__name__)
 

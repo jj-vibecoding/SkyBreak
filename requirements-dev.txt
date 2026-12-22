@@ -3,3 +3,6 @@
 # Test-only dependencies (kept out of the runtime image)
 pytest
 playwright
+
+# Linting (run by CI: `python -m ruff check .`)
+ruff>=0.17,<0.18

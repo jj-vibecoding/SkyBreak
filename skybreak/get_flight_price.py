@@ -4,7 +4,12 @@ Aufruf:
     from flight_price import get_flight_price
     get_flight_price("ARN", "FRA", "2026-10-04", "LH805")  # -> 183.0 oder None
 """
-import json, logging, random, re, threading, time
+import json
+import logging
+import random
+import re
+import threading
+import time
 from collections import OrderedDict
 
 from fast_flights import FlightQuery, Passengers, create_query

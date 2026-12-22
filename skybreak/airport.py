@@ -1,6 +1,8 @@
 import re
+
 from skybreak.airport_lookup import fetch_airport_name
 from skybreak.db import connect_db
+
 
 def validate_iata(code: str) -> bool:
     return bool(re.fullmatch(r"[A-Z0-9]{3}", code))
