@@ -3,7 +3,7 @@ services:
   flightbreak:
     image: ghcr.io/jj-vibecoding/skybreak:main
     volumes:    ["/opt/skybreak/:/data/"]
-    ports: ["8088:80"]
+    ports: ["8088:8080"]
     # Shared secret between the SPA and the API. When set, every /api/* request
     # must send it back as an X-API-Key header; the key is injected into
     # index.html at page load so the bundled frontend authenticates itself.

@@ -43,7 +43,7 @@ port 8088 is reachable from anything other than localhost.
 
 ## Development Setup
 ```bash
-# Backend (listens on port 80; use a venv or sudo if port 80 is privileged)
+# Backend (listens on port 80 by default; set PORT to run unprivileged)
 pip install -r requirements-dev.txt
 python -m skybreak.app          # API on port 80, DB via DB_FILE env var
 
