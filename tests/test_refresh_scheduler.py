@@ -13,6 +13,8 @@ import shutil
 import sys
 import tempfile
 
+import pytest
+
 sys.path.insert(0, '.')
 
 
@@ -20,6 +22,22 @@ def _teardown_env(tmp_dir):
     """Remove temp directory tree."""
     if tmp_dir and tmp_dir.exists():
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _recreate_shared_db():
+    """Re-migrate the conftest DB after each test in this module.
+
+    Several tests below point DB_FILE at a throwaway temp database and delete
+    that tree on teardown. A scheduler job left running by
+    ``start_refresh_scheduler`` can then fire against the *restored* shared DB
+    while it is mid-migration, which leaves it without its tables and makes
+    unrelated tests fail with ``no such table: airports``. Recreating the schema
+    here keeps that race from leaking into the rest of the suite.
+    """
+    yield
+    from skybreak.db_migrate import apply_migrations
+    apply_migrations()
 
 
 # ── DB fixture helpers ───────────────────────────────────────────────────────
