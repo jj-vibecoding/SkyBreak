@@ -1,4 +1,6 @@
-import csv, urllib.request
+import csv
+import urllib.request
+
 URL = "https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat"
 _airport_cache = {}
 

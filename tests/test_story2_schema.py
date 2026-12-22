@@ -1,4 +1,6 @@
-import sqlite3, os
+import os
+import sqlite3
+
 DB_PATH = os.environ.get("DB_FILE", "/data/skybreak.db")
 
 def test_flights_table_exists():

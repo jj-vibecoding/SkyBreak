@@ -1,4 +1,8 @@
-import os, pytest, sys
+import os
+import sys
+
+import pytest
+
 sys.path.insert(0, '.')
 from skybreak.app import app
 

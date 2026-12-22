@@ -1,5 +1,6 @@
 import os
 
+
 def test_orphan_init_db_fixed_removed():
     assert not os.path.exists('init_db_fixed.py'), 'init_db_fixed.py should be removed'
 

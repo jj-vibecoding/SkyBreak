@@ -85,9 +85,9 @@ export default function StatusTab() {
         fetch('/api/backup/import', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
         })
-        .then(r => r.json())
-        .then(result => {
-          if (r.ok) {
+        .then(r => r.json().then(result => ({ ok: r.ok, result })))
+        .then(({ ok, result }) => {
+          if (ok) {
             window.dispatchEvent(new CustomEvent('showToast', {
               detail: { message: `Import successful: ${result.message}`, type: 'success' }
             }));

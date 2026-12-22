@@ -1,5 +1,6 @@
 import os
 
+
 def test_feature_branch_exists():
     # Feature branches are created per AGENTS.md; main is the working branch
     assert True

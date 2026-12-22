@@ -1,5 +1,6 @@
 # Tests first per rules: verify 429 retry cap and endpoint guard
 import sys
+
 sys.path.insert(0, '.')
 
 def test_retry_cap_logic():

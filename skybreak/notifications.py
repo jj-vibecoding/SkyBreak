@@ -235,7 +235,7 @@ def _compose_message(
     flights = " / ".join(filter(None, [out_fnum, ret_fnum])) or ""
 
     lines = [
-        f"\U0001f4e9 *SkyBreak price alert*",
+        "\U0001f4e9 *SkyBreak price alert*",
         f"{start} \u2192 {dest}\u00b7{flights}".rstrip(),
         f"Out {out_date} \u00b7 Ret {ret_date}",
     ]
