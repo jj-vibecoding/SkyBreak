@@ -113,3 +113,28 @@ Token masked in output; never commit raw value.
 - Dead files still awaiting a user delete decision: frontend/src/components/Layout.jsx + AirportsTab.js (both zero importers).
 - README is wrong 3 ways: claims port 5000 (actual 80), tells users `npm start` (no such script), and docker-compose.yml.example's `flask --app` command bypasses `__main__` so schedulers never start.
 - architecture.md misses 4 shipped features entirely (health dashboard, Telegram, backup/export, refresh scheduler).
+
+# Review Fixes Landed (2026-12-22) — details in .openhands/memory/2026-12-22.md
+- Merged: #90 S1, #91 S2, #92 S3, #93 P1, #94 O3, #95 O2, #96 P2, #97 P3, #98 NULL airport code.
+  `doc/fix-todo.md` "Progress log" table is the source of truth. Suite: 196 -> 259 passed.
+- WICHTIG lockfile: NEVER regenerate frontend/package-lock.json casually. Dockerfile runs
+  `npm ci` on an OLD npm (python:3.11-slim + apt nodejs); local npm is 12.2.2. npm 12 prunes
+  the nested `node_modules/tailwindcss/node_modules/yaml` entry -> CI fails with
+  `EUSAGE ... Missing: yaml@2.9.1`. Local `npm ci` passes but CI breaks.
+  Prefer zero-lockfile-change fixes: CRA's built-in `"proxy"` field in package.json needs no dep.
+- `/api/turnarounds` maps to `find_short_trips()` (there is no `list_turnarounds`).
+  favorite_trips has a UNIQUE constraint on the match columns, so duplicates are impossible.
+  Favorite-match permissiveness lives on the RESULT side, not the favorite side.
+- Remaining fix-todo items: C1-C6 (code style), O1/O4/O5 (ops), D1/D2 (docs), A1-A5 (architecture).
+  D2 = architecture.md claims Python 3.13 while Dockerfile/CI use 3.11.
+
+# fix-todo C/O/D Closed (2026-12-22, session 2) — details in .openhands/memory/2026-12-22.md
+- C1-C6, O1, O4, O5, D1+D2, D3 all committed on stacked branches (NOT pushed/merged — user did not ask).
+  HEAD = docs/architecture-refresh. Suite 306 passed / 2 skipped. Only A1-A5 (architecture) remain.
+- O4 gotcha: a non-root container cannot bind 80, so `PORT` became configurable (default 80) and the
+  container listens on 8080; compose maps 8088:8080. `tests/test_readme_accuracy.py` parses app.py for
+  the port with a regex that only matched a literal digit — it had to learn `get("PORT", "80")`.
+- O1 gotcha: airportsdata is pinned to 20260905 because every later release declares requires-python
+  >=3.12 and the image is 3.11.
+- Do NOT trust a full-suite count taken while the workspace is shared with another session — the
+  "315" figure included that session's uncommitted files; the real number is 306.
