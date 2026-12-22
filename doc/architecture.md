@@ -41,7 +41,9 @@
      - `/api/refresh-status` — Auto-refresh scheduler status
    - Local SQLite database for airports, flights, settings, favorites, prices, and trip configs
    - Integration with RapidAPI aerodatabox for flight schedule data
-   - Optional shared-secret auth (`SKYBREAK_API_KEY`) on `/api/*`
+   - Optional shared-secret auth (`SKYBREAK_API_KEY`) on `/api/*`, except
+     `/api/health`, which stays open so the container healthcheck can probe it
+     without the secret
 
 3. **Scheduled Scraper** (Background Job)
    - `apscheduler`-based background scheduler running periodic scrapes
@@ -92,7 +94,8 @@
    - Frontend built with `npm ci && npm run build` during build
    - Runs as an unprivileged `skybreak` user; the app listens on port 8080 and
      the container publishes it as 8088 (configurable via `PORT`)
-   - `HEALTHCHECK` probes `/api/health`
+   - `HEALTHCHECK` probes `/api/health`, which is exempt from `SKYBREAK_API_KEY`
+     auth — a guarded probe would report a healthy container as unhealthy
    - DB persisted via mounted volume
 
 ## Data Flow
