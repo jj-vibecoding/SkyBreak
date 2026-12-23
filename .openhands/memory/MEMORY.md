@@ -151,3 +151,14 @@ Token masked in output; never commit raw value.
   Frontend always sends ?date= so it is latent. User has not chosen limit vs mandatory filter yet.
 - Werkzeug dev server is threaded here: a slow request does NOT block /api/health. The dev-server
   warning is cosmetic; gunicorn/waitress migration stays optional.
+
+# Configurable container uid/gid (2026-12-23) — details in .openhands/memory/2026-12-23.md
+- Docker `USER` is BUILD-TIME only and cannot read an env var -> a configurable runtime identity
+  REQUIRES an entrypoint. `python:3.11-slim` ships `setpriv` but NOT gosu/su-exec.
+  Working drop: `setpriv --reuid= --regid= --clear-groups --inh-caps=-all -- "$@"` (verify `CapEff: 0`).
+- Side effect: with no `USER` directive, `docker exec` runs as root. Documented in README.
+- SANDBOX: the Docker daemon is in a separate mount namespace, so bind mounts from sandbox paths
+  are NOT shared — you cannot reproduce a host-owned /data mount from here. Test a foreign uid
+  with a named volume chowned as root; note named volumes get the image's /data ownership (1001)
+  re-applied on every mount, which is NOT a code bug (bind mounts keep host ownership).
+- docker-compose.yml had a stale `8088:80` since O4 (app moved to 8080); fixed.

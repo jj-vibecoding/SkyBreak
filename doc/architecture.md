@@ -92,7 +92,9 @@
 8. **Containerization** (Docker + docker-compose)
    - Multi-stage Dockerfile: builder (Python + Node) → final (Python runtime)
    - Frontend built with `npm ci && npm run build` during build
-   - Runs as an unprivileged `skybreak` user; the app listens on port 8080 and
+   - Runs as an unprivileged user; the uid/gid is configurable via `PUID`/`PGID`
+     (default 1001) and applied at start-up by `docker/entrypoint.sh`, since the
+     `USER` directive is build-time only. The app listens on port 8080 and
      the container publishes it as 8088 (configurable via `PORT`)
    - `HEALTHCHECK` probes `/api/health`, which is exempt from `SKYBREAK_API_KEY`
      auth — a guarded probe would report a healthy container as unhealthy
