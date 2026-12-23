@@ -22,6 +22,41 @@ docker compose up -d --build
 The app is served on http://localhost:8088 (API + frontend, single container).
 Flight data and settings persist in the mounted `/data` volume.
 
+## Container User (PUID / PGID)
+The container drops root and runs as uid/gid `1001` by default. Because `/data`
+is a host bind mount, the process has to run as an id that may write to it —
+otherwise every SQLite write fails (the app still serves reads, so it looks
+healthy while the database is effectively read-only).
+
+Match the ids to the owner of the mount directory:
+
+```bash
+ls -ld /opt/skybreak        # who owns it?
+id -u && id -g              # your own ids
+```
+
+Then pass them through:
+
+```bash
+PUID=$(id -u) PGID=$(id -g) docker compose up -d
+```
+
+or export `PUID`/`PGID` beforehand — both compose files read them with a
+`1001` fallback. Alternatively, chown the mount to the default instead:
+
+```bash
+sudo chown -R 1001:1001 /opt/skybreak
+```
+
+Note: the identity is applied by `docker/entrypoint.sh` at start-up, because
+Docker's `USER` directive is build-time only and cannot read an environment
+variable. A side effect is that `docker exec` no longer inherits the app's
+user, so pass it explicitly when debugging:
+
+```bash
+docker exec -u "$(id -u):$(id -g)" -it skybreak sh
+```
+
 ## API Authentication (optional)
 By default the API is open. Set a shared secret to require it:
 

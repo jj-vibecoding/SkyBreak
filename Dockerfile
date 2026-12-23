@@ -24,18 +24,28 @@ EXPOSE 8080
 ENV PYTHONUNBUFFERED=1
 ENV DB_FILE=/data/skybreak.db FRONTEND_BUILD_DIR=/app/frontend/build
 
-# Run as an unprivileged user. /data holds the SQLite database, so it has to be
-# writable by that user; the volume is chowned here and Docker applies the
-# ownership to a fresh mount as well.
-RUN groupadd --system --gid 1001 skybreak \
-    && useradd --system --uid 1001 --gid skybreak --home-dir /app --no-create-home skybreak \
+# Identity the container runs as. Docker's USER directive is resolved at build
+# time and cannot read an environment variable, so these are applied at runtime
+# by docker/entrypoint.sh. The build-time user below only exists so the default
+# id has a name and /data gets a sane owner.
+ENV PUID=1001
+ENV PGID=1001
+
+# /data holds the SQLite database, so it has to be writable by that user; the
+# volume is chowned here and Docker applies the ownership to a fresh mount too.
+RUN groupadd --system --gid "$PGID" skybreak \
+    && useradd --system --uid "$PUID" --gid skybreak --home-dir /app --no-create-home skybreak \
     && mkdir -p /data \
     && chown -R skybreak:skybreak /data /app
 
 # A non-root process cannot bind port 80, so the app listens on 8080 and the
 # container publishes it as 8088:8080 (see README and docker-compose example).
 ENV PORT=8080
-USER skybreak
+
+# Drops root to PUID:PGID and then execs CMD. Set PUID/PGID to match the host
+# owner of the /data mount (see README).
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
 # Liveness probe against the health endpoint. python:3.11-slim ships no curl,
 # so the check uses the stdlib instead of adding a package.

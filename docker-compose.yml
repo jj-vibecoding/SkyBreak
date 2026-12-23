@@ -4,7 +4,11 @@ services:
     image: skybreak-local
     build: .
     volumes: ["/opt/skybreak/:/data/"]
-    ports: ["8088:80"]
+    ports: ["8088:8080"]
     environment:
       - DB_FILE=/data/skybreak.db
+      # uid/gid the container runs as. Must be able to write to the /data
+      # mount, so match the host owner (see README).
+      - PUID=${PUID:-1001}
+      - PGID=${PGID:-1001}
     command: python -m skybreak.app

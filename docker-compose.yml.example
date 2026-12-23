@@ -11,6 +11,12 @@ services:
     # from anything other than localhost).
     environment:
       SKYBREAK_API_KEY: ${SKYBREAK_API_KEY:-}
+      # uid/gid the container runs as. The process must be able to write to the
+      # /data mount, so set these to the owner of /opt/skybreak on the host
+      # (check with `id -u` / `id -g`, or `ls -ld /opt/skybreak`). A mismatch
+      # makes every SQLite write fail.
+      PUID: ${PUID:-1001}
+      PGID: ${PGID:-1001}
     # Must match the Dockerfile CMD. `flask --app skybreak/app run` bypasses the
     # __main__ block, so the price and refresh schedulers would never start.
     command: python -m skybreak.app
