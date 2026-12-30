@@ -179,7 +179,14 @@ Token masked in output; never commit raw value.
 - Container port 8088 and its IP are NOT reachable from this sandbox; use `sudo -n docker logs/exec`.
 - SHIPPED as PR #112, squash-merged to main as `22dc462` (2026-12-30). Both CI jobs green,
   suite 352 passed / 2 skipped on merged main.
-- STILL OPEN (ops, not code): the live container runs the OLD image and is compose-managed from
-  `/app/data/stacks/Docker/skybreak/` (absent in this sandbox) -> it must be rebuilt + restarted by
-  the user, and a successful scrape must run to repopulate the deleted flights.
+- FOLLOW-UP BUG in my own #112 fix, caught only by running the redeployed container: moving the
+  child CWD to the scratch dir broke the RELATIVE script path `skybreak/kayak_direct.py` and
+  `PYTHONPATH="."` -> `can't open file '<scratch>/skybreak/kayak_direct.py'`, returncode 2,
+  7/7 airports failed. Fixed in PR #113 (`111e2f6`): absolute `_KAYAK_SCRIPT` + absolute
+  `PYTHONPATH` from the package root. Suite 358 passed / 2 skipped.
+- LESSON: when you change a subprocess CWD, every relative path in that argv/env dies with it.
+  `tests/test_scraper_subprocess_paths.py` now resolves argv the way the child does and really
+  runs the interpreter, so this class of bug cannot ship silently again.
+- STILL OPEN (ops, not code): the live container runs the image from BEFORE #113 -> it must be
+  rebuilt + restarted again, and a successful scrape must run to repopulate the deleted flights.
 
