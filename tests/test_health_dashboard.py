@@ -150,6 +150,76 @@ class TestHealthEndpoint:
         assert fra_entry is not None
         assert fra_entry["stale"] is False
 
+    def test_health_flags_an_airport_with_no_future_departures(self, clean_db):
+        """The Trip-search-empty case must be visible, not just 'stale'.
+
+        ``/api/turnarounds`` only matches departures at or after now, so an
+        airport whose newest flight is in the past returns zero results. That is
+        a different failure from a merely stale schedule and used to be
+        indistinguishable from it on the dashboard.
+        """
+        conn = connect_db()
+        conn.execute(
+            "INSERT INTO airports (code, name) VALUES (?, ?)", ("FRA", "Frankfurt")
+        )
+        conn.execute(
+            "INSERT INTO flights ("
+            "  airport_icao, airport_name, destination_icao, destination_name, "
+            "  flight_direction, departure_time, arrival_time, flight_number, "
+            "  from_icao, to_icao, flight_date, month_key"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "FRA", "Frankfurt", "CDG", "Paris-Charles-de-Gaulle",
+                "departure", "2020-01-15 08:00:00", "2020-01-15 10:00:00",
+                "LH100", "FRA", "CDG", "2020-01-15", "2020-01",
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        data = _get_client().get("/api/health").get_json()
+        fra_entry = next((a for a in data["airports"] if a["code"] == "FRA"), None)
+        assert fra_entry is not None
+        assert fra_entry["has_future_departures"] is False
+
+    def test_health_reports_future_departures_for_a_current_airport(self, clean_db):
+        conn = connect_db()
+        conn.execute(
+            "INSERT INTO airports (code, name) VALUES (?, ?)", ("FRA", "Frankfurt")
+        )
+        conn.execute(
+            "INSERT INTO flights ("
+            "  airport_icao, airport_name, destination_icao, destination_name, "
+            "  flight_direction, departure_time, arrival_time, flight_number, "
+            "  from_icao, to_icao, flight_date, month_key"
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "FRA", "Frankfurt", "CDG", "Paris-Charles-de-Gaulle",
+                "departure", "2099-12-15 08:00:00", "2099-12-15 10:00:00",
+                "LH100", "FRA", "CDG", "2099-12-15", "2099-12",
+            ),
+        )
+        conn.commit()
+        conn.close()
+
+        data = _get_client().get("/api/health").get_json()
+        fra_entry = next((a for a in data["airports"] if a["code"] == "FRA"), None)
+        assert fra_entry["has_future_departures"] is True
+
+    def test_health_flags_an_airport_with_no_flights_at_all(self, clean_db):
+        """An airport that was never scraped has no future departures either."""
+        conn = connect_db()
+        conn.execute(
+            "INSERT INTO airports (code, name) VALUES (?, ?)", ("FKB", "Karlsruhe")
+        )
+        conn.commit()
+        conn.close()
+
+        data = _get_client().get("/api/health").get_json()
+        fkb_entry = next((a for a in data["airports"] if a["code"] == "FKB"), None)
+        assert fkb_entry is not None
+        assert fkb_entry["has_future_departures"] is False
+
 
 # ── GET /api/backup/export ──────────────────────────────────────────────────
 

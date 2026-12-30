@@ -3,6 +3,7 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timedelta
 
 from skybreak.airport import fetch_airport_name
@@ -10,6 +11,37 @@ from skybreak.db import connect_db, get_setting
 from skybreak.db_migrate import apply_migrations
 
 logger = logging.getLogger(__name__)
+
+# Directory for the scraper's intermediate <IATA>_direct.json files.
+#
+# kayak_direct.py defaults its output to "<IATA>_direct.json" relative to the
+# current working directory, which is /app in the container. The container runs
+# unprivileged (see docker/entrypoint.sh) and /app is owned by the build-time
+# user, so that write fails with PermissionError. The subprocess then exits
+# non-zero, no JSON is found, and the refresh scrape saves 0 flights for every
+# airport -- which empties the Trip search, because /api/turnarounds only looks
+# at future departures. Keep the scratch files in a directory the app can write.
+SCRATCH_DIR_ENV = "SKYBREAK_TMP_DIR"
+
+
+def _scratch_dir() -> str:
+    """Writable directory for the scraper's intermediate JSON files."""
+    path = os.environ.get(SCRATCH_DIR_ENV) or os.path.join(
+        tempfile.gettempdir(), "skybreak-scratch"
+    )
+    os.makedirs(path, exist_ok=True)
+    # Scraped schedules are not secret, but they are user data; owner-only.
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
+def _kayak_output_path(airport) -> str:
+    """Absolute path kayak_direct.py should write its results to."""
+    return os.path.join(_scratch_dir(), f"{str(airport).strip().upper()}_direct.json")
+
 
 def _run_kayak(airport, month, delay=None):
     # Baumhöhe: DB-Delayed-Wert (ms) lesen, falls nicht gesetzt Fallback 0.5
@@ -22,9 +54,15 @@ def _run_kayak(airport, month, delay=None):
         except Exception:
             delay = 0.5
     cmd = [sys.executable, "skybreak/kayak_direct.py", airport, "-m", month, "-d", "both", "--delay", str(delay)]
+    # Write the scratch JSON into a directory the app can actually write to,
+    # instead of letting kayak_direct.py default to the (read-only) CWD.
+    out_path = _kayak_output_path(airport)
+    cmd += ["-o", out_path]
     env = os.environ.copy(); env["PYTHONPATH"] = "."
     try:
-        res = subprocess.run(cmd, stdout=None, stderr=None, timeout=300, env=env)
+        res = subprocess.run(
+            cmd, stdout=None, stderr=None, timeout=300, env=env, cwd=_scratch_dir()
+        )
         logger.info("kayak %s %s finished (returncode %s)", airport, month, res.returncode)
         return res
     except Exception as e:
@@ -32,7 +70,7 @@ def _run_kayak(airport, month, delay=None):
         return None
 
 def _import_kayak_json(airport):
-    path = f"{airport.upper()}_direct.json"
+    path = _kayak_output_path(airport)
     if not os.path.exists(path): return []
     try:
         with open(path, encoding="utf-8") as f:
@@ -41,6 +79,13 @@ def _import_kayak_json(airport):
     except Exception as e:
         logger.warning("read json %s: %s", path, e)
         return []
+    finally:
+        # Never leave a stale file behind: a leftover would be re-imported by the
+        # next airport/month that fails to produce its own.
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 def _clear_month(airport, month):
     conn = connect_db()
@@ -136,6 +181,10 @@ def scrape_all_airports():
 
     total_airports = len(rows)
     total_flights_saved = 0
+    # Per-airport failures are contained below, so track them explicitly: a run
+    # where every airport failed used to be recorded as 'ok', which hid the
+    # empty-flight-table bug behind a healthy-looking status.
+    failed_airports = []
     status = "ok"
     try:
         for (code,) in rows:
@@ -145,17 +194,28 @@ def scrape_all_airports():
                     logger.info("Kayak fetch %s %s", airport, month)
                     _clear_month(airport, month)
                     res = _run_kayak(airport, month)
+                    if res is not None and res.returncode != 0:
+                        # The child failed (e.g. it could not write its scratch
+                        # file); importing would silently yield 0 flights.
+                        raise RuntimeError(
+                            f"kayak_direct.py exited with {res.returncode}"
+                        )
                     flights = _import_kayak_json(airport)
                     _save_kayak(airport, flights, month)
                     total_flights_saved += len(flights)
                     logger.info("Saved %d flights for %s %s", len(flights), airport, month)
             except Exception as e:
-                logger.info("Kayak fetch failed %s: %s", airport, e)
+                failed_airports.append(airport)
+                logger.warning("Kayak fetch failed %s: %s", airport, e)
     except Exception as e:
         status = "failed"
         logger.warning("scrape_all_airports error: %s", e)
 
     # ── finish run-log row ───────────────────────────────────────────────
+    if failed_airports:
+        # A run where any airport failed is not a clean run: the flights for those
+        # airports are simply gone, which is what emptied the Trip search.
+        status = "failed"
     if run_id is not None:
         try:
             conn2 = connect_db()
@@ -168,6 +228,11 @@ def scrape_all_airports():
             conn2.close()
         except Exception:
             pass  # logging must not break the scrape
+    if failed_airports:
+        logger.warning(
+            "scrape_all_airports finished with %d/%d airports failed: %s",
+            len(failed_airports), total_airports, ", ".join(sorted(set(failed_airports))),
+        )
 
 def start_price_scheduler():
     from apscheduler.schedulers.background import BackgroundScheduler

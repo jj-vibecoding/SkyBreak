@@ -33,10 +33,18 @@ ENV PGID=1001
 
 # /data holds the SQLite database, so it has to be writable by that user; the
 # volume is chowned here and Docker applies the ownership to a fresh mount too.
+# /tmp is where the scraper keeps its intermediate <IATA>_direct.json files
+# (see SKYBREAK_TMP_DIR in skybreak/scraper_job.py); it must be writable by the
+# unprivileged runtime user, so it cannot stay root-owned 1777 from the base image.
 RUN groupadd --system --gid "$PGID" skybreak \
     && useradd --system --uid "$PUID" --gid skybreak --home-dir /app --no-create-home skybreak \
-    && mkdir -p /data \
-    && chown -R skybreak:skybreak /data /app
+    && mkdir -p /data /tmp/skybreak-scratch \
+    && chown -R skybreak:skybreak /data /app /tmp/skybreak-scratch \
+    && chmod 1777 /tmp
+
+# Scratch directory for the flight scraper. Points at a path inside the image
+# that the runtime user owns; override it if /data is the only writable mount.
+ENV SKYBREAK_TMP_DIR=/tmp/skybreak-scratch
 
 # A non-root process cannot bind port 80, so the app listens on 8080 and the
 # container publishes it as 8088:8080 (see README and docker-compose example).
