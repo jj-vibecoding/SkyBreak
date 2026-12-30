@@ -177,4 +177,9 @@ Token masked in output; never commit raw value.
   real `open(...,'w')` instead.
 - `/api/turnarounds` without `start_airport` returns 0 by construction (`airport_icao = ''`).
 - Container port 8088 and its IP are NOT reachable from this sandbox; use `sudo -n docker logs/exec`.
+- SHIPPED as PR #112, squash-merged to main as `22dc462` (2026-12-30). Both CI jobs green,
+  suite 352 passed / 2 skipped on merged main.
+- STILL OPEN (ops, not code): the live container runs the OLD image and is compose-managed from
+  `/app/data/stacks/Docker/skybreak/` (absent in this sandbox) -> it must be rebuilt + restarted by
+  the user, and a successful scrape must run to repopulate the deleted flights.
 
