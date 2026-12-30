@@ -48,14 +48,21 @@ def _load_cookie():
     except Exception:
         return None
 
+def _new_client():
+    return Client(impersonate="chrome_145", impersonate_os="macos", referer=True, cookie_store=True, verify=False)
+
+def _apply_cookie(client, cookie):
+    """SOCS-Cookie in die Session legen (None/leer -> nichts tun)."""
+    if cookie:
+        client.set_cookies("https://www.google.com", {"SOCS": cookie})
+        return True
+    return False
+
 def _get_client():
     global _client
     if _client is None:
-        _client = Client(impersonate="chrome_145", impersonate_os="macos", referer=True, cookie_store=True, verify=False)
-        cookie = _load_cookie()
-        if cookie:
-            _client.set_cookies("https://www.google.com", {"SOCS": cookie})
-        else:
+        _client = _new_client()
+        if not _apply_cookie(_client, _load_cookie()):
             logger.info("Kein Cookie in DB")
     return _client
 
@@ -88,12 +95,12 @@ def _register_rate_limit(res):
         _client = None  # neue Session/Cookies beim nächsten Versuch
         logger.warning("Rate-Limit von Google (%d. in Folge), Cooldown %.0f s", _consecutive_429, delay)
 
-def _fetch(params):
+def _fetch(params, client=None):
     """GET mit globalem Cooldown und Backoff bei 429 / Google-'sorry'-Seite. Blockiert ggf. lange."""
     global _consecutive_429
     for _ in range(MAX_RATE_LIMIT_RETRIES + 1):
         _wait_for_cooldown()
-        res = _get_client().get(FLIGHTS_URL, params=params)
+        res = (client or _get_client()).get(FLIGHTS_URL, params=params)
         if res.status_code == 429 or "/sorry/" in str(res.url):
             _register_rate_limit(res)
             continue
@@ -110,10 +117,28 @@ def _normalize_flight_number(value):
         raise ValueError(f"Ungültige Flugnummer: {value!r}")
     return m.group(1), m.group(2)
 
+def _interstitial(html):
+    """Kennung einer Google-Zwischenseite statt Ergebnissen, sonst None.
+
+    ``sgsync`` ist die "Verifying..."-Seite, auf die Google Anfragen umleitet,
+    wenn die Session keinen gültigen Consent-Cookie hat. Beide Seiten liefern
+    HTTP 200 ohne ``script.ds:1`` und wurden sonst als "keine Flugdaten"
+    fehlinterpretiert.
+    """
+    head = html[:4096]
+    if "sgsync" in head or "<title>Verifying..." in html:
+        return "sgsync"
+    if "consent.google.com" in head:
+        return "consent"
+    return None
+
 def _load_payload(html):
     """JSON-Array aus <script class="ds:1"> (AF_initDataCallback({... data: [...], sideChannel: {}}))."""
     script = LexborHTMLParser(html).css_first(r"script.ds\:1")
     if script is None:
+        kind = _interstitial(html)
+        if kind:
+            raise RuntimeError(f"Google-Zwischenseite erhalten ({kind}), keine Flugdaten")
         raise RuntimeError("Keine Flugdaten in der Antwort (script ds:1 fehlt)")
     data = script.text().split("data:", 1)[1].rsplit(",", 1)[0]
     if data.endswith("errorHasStatus: true"):
@@ -127,14 +152,84 @@ def _iter_entries(payload):
         if block and block[0]:
             yield from block[0]
 
-def _search(from_airport, to_airport, date):
-    q = create_query(flights=[FlightQuery(date=date, from_airport=from_airport, to_airport=to_airport, max_stops=0)], seat="economy", trip="one-way", passengers=Passengers(adults=1), language="de", currency="EUR")
-    res = _fetch(q.params())
+MAX_INTERSTITIAL_RETRIES = 3
+
+def _session_cookie(client):
+    """SOCS-Cookie der Session (leer/fehlend -> None)."""
+    try:
+        return client.get_cookies("https://www.google.com").get("SOCS") or None
+    except Exception:
+        return None
+
+def _refresh_consent_cookie(client):
+    """Consent-Cookie aus dem Cookie-Store in die DB schreiben.
+
+    Der Consent-Flow setzt ein frisches SOCS-Cookie. Ohne Rückschreibung in die
+    Settings-Tabelle wäre es beim nächsten Prozessstart/Session-Reset weg.
+    """
+    cookie = _session_cookie(client)
+    if not cookie:
+        return None
+    try:
+        conn = connect_db(timeout=5.0)
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('google_consent_cookie', ?)",
+            (cookie,),
+        )
+        conn.commit()
+        conn.close()
+        logger.info("Google-Consent-Cookie aus der Antwort aktualisiert")
+    except Exception as e:
+        logger.debug("Consent-Cookie konnte nicht gespeichert werden: %s", e)
+    return cookie
+
+def _search_once(params, client):
+    """Eine Anfrage; gibt (payload, None) oder (None, Grund) zurück."""
+    res = _fetch(params, client=client)
     if res.status_code != 200:
-        raise RuntimeError(f"HTTP {res.status_code}")
+        return None, f"HTTP {res.status_code}"
     if "consent.google.com" in str(res.url):
+        return None, "consent"
+    kind = _interstitial(res.text)
+    if kind:
+        return None, kind
+    return _load_payload(res.text), None
+
+def _recover_consent(params, reason):
+    """Consent-Zustand beenden, damit der nächste Versuch durchkommt.
+
+    Reihenfolge: erst das in der DB hinterlegte (vollwertige) Cookie in die
+    Session legen; ist die Session danach immer noch ohne Cookie, den
+    Consent-Flow anstoßen, dessen Cookie übernehmen und in der DB hinterlegen.
+    """
+    client = _get_client()
+    if not _apply_cookie(client, _load_cookie()):
+        # Ohne Cookie leitet Google zum Consent-Flow um, der ein SOCS-Cookie setzt.
+        _fetch(params, client=client)
+        _apply_cookie(client, _refresh_consent_cookie(client))
+
+def _search(from_airport, to_airport, date):
+    """Suchergebnis-Payload; Zwischenseiten (sgsync/Consent) werden umgangen.
+
+    Google beantwortet Anfragen ohne gültigen Consent-Cookie mit HTTP 200 und
+    einer Zwischenseite statt Ergebnissen. Solche Antworten werden erkannt, der
+    Consent-Zustand erneuert und die Anfrage höchstens
+    ``MAX_INTERSTITIAL_RETRIES``-mal wiederholt.
+    """
+    q = create_query(flights=[FlightQuery(date=date, from_airport=from_airport, to_airport=to_airport, max_stops=0)], seat="economy", trip="one-way", passengers=Passengers(adults=1), language="de", currency="EUR")
+    params = q.params()
+    reason = None
+    for _ in range(MAX_INTERSTITIAL_RETRIES + 1):
+        payload, reason = _search_once(params, _get_client())
+        if reason is None:
+            return payload
+        if reason in ("consent", "sgsync"):
+            _recover_consent(params, reason)
+            continue
+        raise RuntimeError(reason)
+    if reason == "consent":
         raise RuntimeError("Google Consent-Seite erhalten (SOCS-Cookie fehlt/ungültig)")
-    return _load_payload(res.text)
+    raise RuntimeError(f"Google-Zwischenseite ({reason}) nach {MAX_INTERSTITIAL_RETRIES} Wiederholungen")
 
 def _extract_prices(payload):
     """Suchergebnis -> {(carrier, number, (y, m, d)): günstigster Preis} für alle Direktflüge."""
