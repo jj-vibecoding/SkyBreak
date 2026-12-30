@@ -24,17 +24,64 @@ logger = logging.getLogger(__name__)
 SCRATCH_DIR_ENV = "SKYBREAK_TMP_DIR"
 
 
-def _scratch_dir() -> str:
-    """Writable directory for the scraper's intermediate JSON files."""
-    path = os.environ.get(SCRATCH_DIR_ENV) or os.path.join(
-        tempfile.gettempdir(), "skybreak-scratch"
-    )
-    os.makedirs(path, exist_ok=True)
-    # Scraped schedules are not secret, but they are user data; owner-only.
+def _is_writable(path: str) -> bool:
+    """True only if a file can really be created in ``path``.
+
+    ``os.access`` is not enough: it reports the *effective* user's view and has
+    been observed returning True for a directory the process cannot write to.
+    An actual write is the only reliable probe.
+    """
+    probe = os.path.join(path, ".skybreak-write-probe")
     try:
-        os.chmod(path, 0o700)
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("x")
+    except OSError:
+        return False
+    try:
+        os.remove(probe)
     except OSError:
         pass
+    return True
+
+
+def _scratch_dir() -> str:
+    """Writable directory for the scraper's intermediate JSON files.
+
+    The configured directory is used when it is writable. When it is not — the
+    image pre-creates ``/tmp/skybreak-scratch`` for the build-time user, but the
+    container may run as a different PUID — fall back to a per-user temp
+    directory instead of handing back a path the child cannot write to.
+
+    A directory the process did not create is never re-permissioned: it may be
+    shared with another uid (the container runs as PUID/PGID, the image's
+    build-time user is a different id), and tightening it would break exactly
+    the write this helper is supposed to make possible.
+    """
+    candidates = []
+    configured = os.environ.get(SCRATCH_DIR_ENV)
+    if configured:
+        candidates.append(configured)
+    candidates.append(os.path.join(tempfile.gettempdir(), "skybreak-scratch"))
+
+    for path in candidates:
+        existed = os.path.isdir(path)
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError:
+            continue
+        if not existed:
+            # Scraped schedules are not secret, but they are user data; a
+            # directory we just created is owner-only.
+            try:
+                os.chmod(path, 0o700)
+            except OSError:
+                pass
+        if _is_writable(path):
+            return path
+
+    # Nothing pre-created works; let the stdlib pick a guaranteed-writable dir.
+    path = tempfile.mkdtemp(prefix="skybreak-scratch-")
+    logger.warning("no writable scratch dir among %s; using %s", candidates, path)
     return path
 
 
@@ -106,6 +153,12 @@ def _clear_month(airport, month):
 def _save_kayak(airport, flights, month):
     conn = connect_db()
     airport_name = fetch_airport_name(airport.upper()) or airport.upper()
+    # ``flights`` has no unique constraint, and the caller deletes the month's
+    # rows only *before* the child runs. A retry, a second scrape of the same
+    # airport+month or a flight the child emitted twice would therefore insert
+    # the same row again, and the duplicates surface later as doubled Trip
+    # results. Deduplicate on the columns the app matches on.
+    seen = set()
     for f in flights:
         try:
             date_str = f.get("date") or f.get("flight_date") or ""
@@ -123,6 +176,11 @@ def _save_kayak(airport, flights, month):
             direction = "departure" if str(from_icao).upper() == str(airport.upper()).upper() else "arrival"
             dest_icao = to_icao if direction == "departure" else from_icao
             if str(dest_icao or "").upper() == str(airport.upper()).upper(): continue
+            key = (date_str, flight_number, str(from_icao).upper(), str(to_icao).upper(), departure_str)
+            if key in seen:
+                logger.debug("skip duplicate flight %s", key)
+                continue
+            seen.add(key)
             from skybreak.airport_lookup import fetch_airport_name as lookup_name
             dest_name = lookup_name(dest_icao) or dest_icao
             conn.execute("INSERT INTO flights (airport_icao, airport_name, destination_icao, destination_name, flight_direction, flight_date, flight_number, from_icao, to_icao, departure, arrival, departure_time, arrival_time, arrival_date, duration_minutes, month_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

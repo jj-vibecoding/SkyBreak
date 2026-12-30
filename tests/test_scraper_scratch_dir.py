@@ -13,7 +13,6 @@ These tests pin the scratch file to a directory the app can actually write to.
 import json
 import os
 import pathlib
-import stat
 
 import pytest
 
@@ -140,15 +139,60 @@ def test_import_kayak_json_ignores_a_stale_file_in_the_cwd(tmp_path, monkeypatch
     assert scraper_job._import_kayak_json("FRA") == []
 
 
-def test_scratch_dir_is_not_world_readable(tmp_path, monkeypatch):
-    """The scratch dir may hold scraped schedule data; keep it owner-only."""
+def test_scratch_dir_is_writable_by_the_current_user(tmp_path, monkeypatch):
+    """The directory must really be writable, not merely creatable.
+
+    The image pre-creates ``/tmp/skybreak-scratch`` owned by the build-time user
+    (1001), but the container may run as a different PUID. ``os.makedirs`` then
+    succeeds as a no-op on the existing directory and the child's write fails
+    with PermissionError — which is exactly how the scrape stayed broken after
+    #112. Probe with a real write instead of trusting ``os.access``.
+    """
     target = tmp_path / "scratch"
     monkeypatch.setenv("SKYBREAK_TMP_DIR", str(target))
 
     path = scraper_job._scratch_dir()
+    probe = os.path.join(path, ".writable-probe")
+    try:
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("x")
+    finally:
+        try:
+            os.remove(probe)
+        except OSError:
+            pass
 
-    mode = stat.S_IMODE(os.stat(path).st_mode)
-    assert not mode & stat.S_IRGRP and not mode & stat.S_IROTH, oct(mode)
+
+def test_scratch_dir_falls_back_when_the_configured_one_is_unwritable(
+    tmp_path, monkeypatch
+):
+    """An unwritable configured dir must not be used; fall back to a temp dir.
+
+    Returning the unusable path would reproduce the PermissionError loop, so the
+    helper has to detect it and pick somewhere the process can actually write.
+    """
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    os.chmod(locked, 0o500)  # read+execute only
+    monkeypatch.setenv("SKYBREAK_TMP_DIR", str(locked))
+
+    path = scraper_job._scratch_dir()
+
+    assert path != str(locked), "the unwritable directory must not be used"
+    probe = os.path.join(path, ".writable-probe")
+    with open(probe, "w", encoding="utf-8") as f:
+        f.write("x")
+    os.remove(probe)
+
+
+def test_scratch_dir_reuses_an_existing_writable_dir(tmp_path, monkeypatch):
+    """A pre-existing, writable directory is reused rather than replaced."""
+    target = tmp_path / "scratch"
+    target.mkdir()
+    monkeypatch.setenv("SKYBREAK_TMP_DIR", str(target))
+
+    assert scraper_job._scratch_dir() == str(target)
+    assert target.is_dir()
 
 
 def test_scratch_files_are_removed_after_a_run(tmp_path, monkeypatch):
@@ -171,6 +215,30 @@ def test_scratch_files_are_removed_after_a_run(tmp_path, monkeypatch):
     scraper_job._import_kayak_json("FRA")
 
     assert list(scratch.glob("*_direct.json")) == [], "scratch file was not cleaned up"
+
+
+def test_the_scratch_dir_does_not_lock_out_other_uids(tmp_path, monkeypatch):
+    """The directory must stay usable by the uid the *child* runs as.
+
+    The live failure: the image pre-creates ``/tmp/skybreak-scratch`` owned by
+    the build-time user (1001) and the old helper ``chmod 0700``'d it, while the
+    container runs as PUID=1009. ``os.makedirs`` is a no-op on the existing
+    directory, the ``chmod`` fails silently, and every airport died with
+    ``PermissionError`` — 0 flights, Trip search empty.
+
+    So the helper may not hand back a directory it cannot write to itself, and
+    it may not tighten a directory that already works for everyone.
+    """
+    target = tmp_path / "scratch"
+    target.mkdir()
+    target.chmod(0o777)  # usable by any uid, as /tmp/skybreak-scratch is
+    monkeypatch.setenv("SKYBREAK_TMP_DIR", str(target))
+
+    path = scraper_job._scratch_dir()
+
+    assert path == str(target)
+    # 0o777 & ~0o700 == 0o077: group and other keep their access.
+    assert target.stat().st_mode & 0o077, "the helper tightened a shared directory"
 
 
 @pytest.mark.parametrize("airport", ["FRA", "fra", " FRA "])
