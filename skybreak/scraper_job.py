@@ -44,6 +44,27 @@ def _is_writable(path: str) -> bool:
     return True
 
 
+def _fallback_scratch_dir() -> str:
+    """A stable, per-uid directory used when no candidate is writable.
+
+    The path is derived from the uid, not from ``mkdtemp``, so every call in one
+    scrape returns the *same* directory. ``_scratch_dir()`` is called several
+    times per airport-month (the child's ``-o`` path, the child's ``cwd``, and
+    the import step); handing out a fresh ``mkdtemp`` each time made the child
+    write to directory A while the import looked in directory B, which is why a
+    run could log ``Saved 1398 flights -> ...`` and then ``Saved 0 flights``.
+    A stable path also survives restarts, so no temp dir accumulates per run.
+    """
+    base = os.path.join(tempfile.gettempdir(), f"skybreak-scratch-{os.getuid()}")
+    try:
+        os.makedirs(base, mode=0o700, exist_ok=True)
+    except OSError:
+        # Another uid may own a stale directory at that path; fall back to a
+        # unique one rather than failing the whole scrape.
+        return tempfile.mkdtemp(prefix="skybreak-scratch-")
+    return base
+
+
 def _scratch_dir() -> str:
     """Writable directory for the scraper's intermediate JSON files.
 
@@ -79,8 +100,9 @@ def _scratch_dir() -> str:
         if _is_writable(path):
             return path
 
-    # Nothing pre-created works; let the stdlib pick a guaranteed-writable dir.
-    path = tempfile.mkdtemp(prefix="skybreak-scratch-")
+    # Nothing pre-created works; use a stable per-uid directory so the write and
+    # the read-back land in the same place.
+    path = _fallback_scratch_dir()
     logger.warning("no writable scratch dir among %s; using %s", candidates, path)
     return path
 
