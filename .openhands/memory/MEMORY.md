@@ -215,3 +215,14 @@ Token masked in output; never commit raw value.
 - Suite 370 passed / 2 skipped, both CI jobs green, squash-merged.
 - STILL OPEN (ops): live container runs the pre-#115 image; rebuild + restart + scrape needed.
 
+
+# Price fetch: Google consent/sgsync interstitial (2026-12-30, PR #116 `75f6692`)
+- "Kein Preis in der Trip-Suche" + Log `Keine Flugdaten in der Antwort (script ds:1 fehlt)`
+  preceded by a `primp` line for `https://www.google.com/sgsync?...` = Google sent an
+  INTERSTITIAL (consent redirect or "Verifying..." page), HTTP 200, no `ds:1` script.
+  Old code read that as "flight not listed" and returned nulls.
+- Only the long `CAESHAgBEh...` SOCS cookie works; the `CAAaBgiAk9HZBg` one the consent flow
+  sets is NOT sufficient. A container without a seeded cookie still fails — now loudly.
+- `trip_price_quotes` caches 1 h: a failed quote stays `cached: True` with nulls until the row
+  is deleted or the hour passes.
+- Details: .openhands/memory/2026-12-30.md
