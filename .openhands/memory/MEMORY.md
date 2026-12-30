@@ -204,3 +204,14 @@ Token masked in output; never commit raw value.
 - STILL OPEN (ops, not code): the live container runs the image from BEFORE #113 -> it must be
   rebuilt + restarted again, and a successful scrape must run to repopulate the deleted flights.
 
+# Scraper scratch dir must be STABLE, not just writable (2026-12-30, PR #115 `9c97063`)
+- `_scratch_dir()` is called 3x per airport-month (`-o` path, child `cwd`, import path). A
+  `tempfile.mkdtemp()` fallback returns a NEW dir each call -> child writes to A, import reads B
+  -> `Saved 1398 flights -> ...` then `Saved 0 flights`, returncode 0, run looks healthy.
+- Fix: `_fallback_scratch_dir()` = `<tmpdir>/skybreak-scratch-<uid>` (0700), stable across calls
+  and restarts. Also stops the 60+ orphan `/tmp/skybreak-scratch-*` dirs per run.
+- TESTING GOTCHA: on a dev host `/tmp/skybreak-scratch` exists and IS writable, so the fallback
+  is unreachable — stub `_is_writable` to force it. `TMPDIR` does NOT work: `gettempdir()` caches.
+- Suite 370 passed / 2 skipped, both CI jobs green, squash-merged.
+- STILL OPEN (ops): live container runs the pre-#115 image; rebuild + restart + scrape needed.
+
