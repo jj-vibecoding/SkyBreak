@@ -165,6 +165,20 @@ Token masked in output; never commit raw value.
 - SHIPPED as PR #111, squash-merged to main as `7b156e3` (2026-12-23). CI green, suite 335 passed/2 skipped.
 - Repo convention: recent PRs (#106-#111) are SQUASH-merged, not merge commits — use `gh pr merge --squash`.
 
+# Scraper adds no flights (2026-12-30, PR #114 `8654c64`) — details in .openhands/memory/2026-12-30.md
+- Root cause was NOT the CWD (#112/#113) but scratch-dir OWNERSHIP: the image
+  pre-creates `/tmp/skybreak-scratch` for uid 1001, the container runs PUID=1009,
+  and `_scratch_dir()`'s `chmod 0700` fails silently for a non-owner -> it
+  returned an unwritable dir -> child PermissionError -> 0 flights.
+- Rule: never re-permission a directory you did not create; probe with a real
+  write and fall back to `tempfile.mkdtemp`.
+- `flights` has NO unique constraint and `_clear_month` runs before the child,
+  so `_save_kayak` now dedupes on (date, flight_number, from, to, departure).
+- In-container experiments: `docker cp` + `setpriv --reuid=<PUID>` reproduces the
+  runtime identity, but a stale `/tmp/__pycache__` serves the OLD module — clear it.
+- STILL OPEN (ops): the live container runs the pre-#114 image; it must be
+  rebuilt/restarted and a scrape run to repopulate future flights.
+
 # Trip search empty: scraper scratch file (2026-12-30) — details in .openhands/memory/2026-12-30.md
 - "Trip search returns nothing but the log shows 200" = the endpoint is fine, the DATA is gone:
   every `flights.departure_time` was in the past, so `/api/turnarounds` correctly returned count 0.
