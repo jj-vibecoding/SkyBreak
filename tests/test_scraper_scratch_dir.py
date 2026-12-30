@@ -241,6 +241,90 @@ def test_the_scratch_dir_does_not_lock_out_other_uids(tmp_path, monkeypatch):
     assert target.stat().st_mode & 0o077, "the helper tightened a shared directory"
 
 
+def test_scratch_dir_fallback_is_stable_across_calls(tmp_path, monkeypatch):
+    """The temp-dir fallback must return the *same* directory every time.
+
+    ``_scratch_dir()`` is called several times per airport-month: once for the
+    child's ``-o`` path, once for the child's ``cwd``, and again when importing
+    the JSON back. When none of the candidates is writable (the image
+    pre-creates ``/tmp/skybreak-scratch`` for the build-time uid 1001 while the
+    container runs as PUID 1009), a ``tempfile.mkdtemp()`` fallback hands out a
+    *fresh* directory on every call — so the child writes to directory A and the
+    import looks in directory B. The scrape then reports
+    ``Saved 1398 flights -> ...`` followed by ``Saved 0 flights for FRA ...``
+    for every month, and the Trip search stays empty.
+    """
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    os.chmod(locked, 0o500)  # read+execute only, like a foreign-owned scratch dir
+    monkeypatch.setenv("SKYBREAK_TMP_DIR", str(locked))
+    # Force the fallback: no candidate may be writable.
+    monkeypatch.setattr(scraper_job, "_is_writable", lambda path: False)
+
+    first = scraper_job._scratch_dir()
+    second = scraper_job._scratch_dir()
+
+    assert first != str(locked), "the unwritable directory must not be used"
+    assert first == second, "the scratch dir fallback must be stable across calls"
+
+
+def test_scratch_dir_fallback_survives_a_fresh_module_state(tmp_path, monkeypatch):
+    """The fallback path is derived from the environment, not from process state.
+
+    A restart must land on the same directory as before, so leftover files can be
+    recognised and the directory does not accumulate one temp dir per run.
+    """
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    os.chmod(locked, 0o500)
+    monkeypatch.setenv("SKYBREAK_TMP_DIR", str(locked))
+    monkeypatch.setattr(scraper_job, "_is_writable", lambda path: False)
+
+    import importlib
+
+    before = scraper_job._scratch_dir()
+    importlib.reload(scraper_job)
+    monkeypatch.setattr(scraper_job, "_is_writable", lambda path: False)
+    after = scraper_job._scratch_dir()
+
+    assert before == after, "the fallback must not depend on cached process state"
+
+
+def test_run_kayak_and_import_agree_when_the_configured_dir_is_unwritable(
+    tmp_path, monkeypatch
+):
+    """End to end: the child's output must be importable in the same run.
+
+    This is the production failure: the child exits 0 and writes its JSON, yet
+    every month is logged as ``Saved 0 flights`` because the import looks in a
+    different directory than the one the child wrote to.
+    """
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    os.chmod(locked, 0o500)
+    monkeypatch.setenv("SKYBREAK_TMP_DIR", str(locked))
+    monkeypatch.setattr(scraper_job, "_is_writable", lambda path: False)
+
+    payload = {"flights": [{"date": "2027-01-08", "flight_number": "LH100"}]}
+
+    class _Result:
+        returncode = 0
+
+    def _fake_run(cmd, **kwargs):
+        out = cmd[cmd.index("-o") + 1]
+        pathlib.Path(out).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(out).write_text(json.dumps(payload), encoding="utf-8")
+        return _Result()
+
+    monkeypatch.setattr(scraper_job.subprocess, "run", _fake_run)
+
+    scraper_job._run_kayak("FRA", "2027-01")
+
+    assert scraper_job._import_kayak_json("FRA") == payload["flights"], (
+        "the scraper wrote its JSON somewhere the import step cannot see"
+    )
+
+
 @pytest.mark.parametrize("airport", ["FRA", "fra", " FRA "])
 def test_kayak_output_path_normalises_the_airport_code(airport):
     path = scraper_job._kayak_output_path(airport)
