@@ -43,6 +43,13 @@ def _kayak_output_path(airport) -> str:
     return os.path.join(_scratch_dir(), f"{str(airport).strip().upper()}_direct.json")
 
 
+# The package root, i.e. the directory that contains ``skybreak/``. Everything the
+# child needs is addressed from here, so the invocation does not depend on the
+# CWD: the child runs in the scratch directory, which is not the repo.
+_PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_KAYAK_SCRIPT = os.path.join(_PACKAGE_ROOT, "skybreak", "kayak_direct.py")
+
+
 def _run_kayak(airport, month, delay=None):
     # Baumhöhe: DB-Delayed-Wert (ms) lesen, falls nicht gesetzt Fallback 0.5
     if delay is None:
@@ -53,12 +60,14 @@ def _run_kayak(airport, month, delay=None):
             delay = float(row[0]) / 1000.0 if row and row[0] else 0.5
         except Exception:
             delay = 0.5
-    cmd = [sys.executable, "skybreak/kayak_direct.py", airport, "-m", month, "-d", "both", "--delay", str(delay)]
+    cmd = [sys.executable, _KAYAK_SCRIPT, airport, "-m", month, "-d", "both", "--delay", str(delay)]
     # Write the scratch JSON into a directory the app can actually write to,
     # instead of letting kayak_direct.py default to the (read-only) CWD.
     out_path = _kayak_output_path(airport)
     cmd += ["-o", out_path]
-    env = os.environ.copy(); env["PYTHONPATH"] = "."
+    # The child runs in the scratch dir, so "." would not resolve to the package
+    # root any more; hand it the absolute root instead.
+    env = os.environ.copy(); env["PYTHONPATH"] = _PACKAGE_ROOT
     try:
         res = subprocess.run(
             cmd, stdout=None, stderr=None, timeout=300, env=env, cwd=_scratch_dir()
