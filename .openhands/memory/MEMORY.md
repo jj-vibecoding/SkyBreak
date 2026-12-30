@@ -162,3 +162,19 @@ Token masked in output; never commit raw value.
   with a named volume chowned as root; note named volumes get the image's /data ownership (1001)
   re-applied on every mount, which is NOT a code bug (bind mounts keep host ownership).
 - docker-compose.yml had a stale `8088:80` since O4 (app moved to 8080); fixed.
+- SHIPPED as PR #111, squash-merged to main as `7b156e3` (2026-12-23). CI green, suite 335 passed/2 skipped.
+- Repo convention: recent PRs (#106-#111) are SQUASH-merged, not merge commits — use `gh pr merge --squash`.
+
+# Trip search empty: scraper scratch file (2026-12-30) — details in .openhands/memory/2026-12-30.md
+- "Trip search returns nothing but the log shows 200" = the endpoint is fine, the DATA is gone:
+  every `flights.departure_time` was in the past, so `/api/turnarounds` correctly returned count 0.
+- Cause: #111's unprivileged container made `/app` (the CWD) unwritable for the app uid, and
+  `kayak_direct.py` defaults its output to `<IATA>_direct.json` relative to the CWD -> PermissionError
+  -> returncode 1 -> `_import_kayak_json` finds nothing -> `_clear_month` had already deleted the rows.
+- `scrape_all_airports` swallowed the per-airport error and still logged `status='ok'`, so the run
+  looked green. Non-zero returncodes now force `status='failed'`.
+- GOTCHA: `os.access(path, W_OK)` returns True for a non-owner on a 755 dir — it LIES. Probe with a
+  real `open(...,'w')` instead.
+- `/api/turnarounds` without `start_airport` returns 0 by construction (`airport_icao = ''`).
+- Container port 8088 and its IP are NOT reachable from this sandbox; use `sudo -n docker logs/exec`.
+

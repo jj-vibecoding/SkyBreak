@@ -57,6 +57,19 @@ user, so pass it explicitly when debugging:
 docker exec -u "$(id -u):$(id -g)" -it skybreak sh
 ```
 
+The flight scraper writes its intermediate `<IATA>_direct.json` files into
+`$SKYBREAK_TMP_DIR` (default `/tmp/skybreak-scratch`, created writable in the
+image). It must not fall back to the working directory: `/app` is owned by the
+build-time user, so an unprivileged process cannot write there, and the refresh
+scrape would then save 0 flights for every airport — which empties the Trip
+search, since it only matches future departures. Override the variable if you
+mount something else as writable:
+
+```yaml
+environment:
+  - SKYBREAK_TMP_DIR=/data/scratch
+```
+
 ## API Authentication (optional)
 By default the API is open. Set a shared secret to require it:
 

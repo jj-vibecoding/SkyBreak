@@ -987,12 +987,13 @@ def health():
         window_end = (now_dt + timedelta(days=fetch_max_months * 30 - 7)).isoformat()
 
         airports_rows = conn.execute(
-            "SELECT a.code, COALESCE(a.name, ''), MAX(f.departure_time) AS max_dep "
+            "SELECT a.code, COALESCE(a.name, ''), MAX(f.departure_time) AS max_dep, "
+            "  SUM(CASE WHEN f.departure_time >= datetime('now') THEN 1 ELSE 0 END) AS future_dep "
             "FROM airports a LEFT JOIN flights f ON f.airport_icao = a.code "
             "GROUP BY a.code"
         ).fetchall()
         airports = []
-        for code, name, max_dep in airports_rows:
+        for code, name, max_dep, future_dep in airports_rows:
             stale = False
             if max_dep:
                 try:
@@ -1008,6 +1009,10 @@ def health():
                 "name": name or code,
                 "max_departure": max_dep,
                 "stale": stale,
+                # /api/turnarounds only matches departures at or after now, so an
+                # airport with none of them can never produce a Trip result. That
+                # is a harder failure than "stale" and needs its own signal.
+                "has_future_departures": bool(future_dep),
             })
 
         # Last scrape run

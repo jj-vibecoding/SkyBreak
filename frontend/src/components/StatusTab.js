@@ -117,6 +117,7 @@ export default function StatusTab() {
   if (!health) return null;
 
   const staleCount = health.airports?.filter(a => a.stale).length || 0;
+  const noFutureCount = health.airports?.filter(a => a.has_future_departures === false).length || 0;
 
   return (
     <>
@@ -193,6 +194,11 @@ export default function StatusTab() {
       <div style={{ ...cardStyle, marginTop: 16 }}>
         <h4 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 600, color: '#f8fafc' }}>
           ✈️ Airport Data Freshness
+          {noFutureCount > 0 && (
+            <span style={{ ...badgeStyle('#ef4444'), marginLeft: 10 }}>
+              {noFutureCount} without future flights
+            </span>
+          )}
           {staleCount > 0 && (
             <span style={{ ...badgeStyle('#fbbf24'), marginLeft: 10 }}>
               {staleCount} stale
@@ -221,9 +227,11 @@ export default function StatusTab() {
                       {a.max_departure ? formatDateTime(a.max_departure) : '—'}
                     </td>
                     <td style={{ padding: '8px 12px', textAlign: 'center' }}>
-                      {a.stale
-                        ? <span style={badgeStyle('#fbbf24')}>Stale</span>
-                        : <span style={badgeStyle('#34d399')}>Fresh</span>
+                      {a.has_future_departures === false
+                        ? <span style={badgeStyle('#ef4444')} title="No future departures — Trip search cannot return results for this airport">No future flights</span>
+                        : a.stale
+                          ? <span style={badgeStyle('#fbbf24')}>Stale</span>
+                          : <span style={badgeStyle('#34d399')}>Fresh</span>
                       }
                     </td>
                   </tr>
